@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Security
+- Updated the tools that build and test the pages, as `vite-plus` and `ws` had published vulnerabilities. Neither is part of the program.
+- Security problems can be reported privately from the repository's Security tab.
 
 ## [0.2.0] - 2027-01-01
 ### Added

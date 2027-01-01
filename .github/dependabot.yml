@@ -4,9 +4,32 @@ updates:
       directory: /
       schedule:
           interval: weekly
+      # Lets a poisoned release be spotted and withdrawn first
       cooldown:
-          default-days: 5
+          default-days: 7
       groups:
           github-actions:
+              patterns:
+                  - '*'
+
+    - package-ecosystem: gomod
+      directory: /
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      groups:
+          go:
+              patterns:
+                  - '*'
+
+    - package-ecosystem: npm
+      directory: /
+      schedule:
+          interval: weekly
+      cooldown:
+          default-days: 7
+      groups:
+          npm:
               patterns:
                   - '*'

@@ -1,0 +1,26 @@
+# Runs the dashboard in the background on Linux, as you and not root.
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp examples/claude-otel-dashboard.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now claude-otel-dashboard
+#
+#   systemctl --user status claude-otel-dashboard      is it running?
+#   systemctl --user restart claude-otel-dashboard     after installing a new version
+#   journalctl --user -u claude-otel-dashboard         its output
+#   systemctl --user disable --now claude-otel-dashboard
+#
+# It starts when you log in and stops when you log out. To keep it running from boot, whether
+# or not you're logged in: loginctl enable-linger
+
+[Unit]
+Description=Claude OTEL Dashboard
+
+[Service]
+# %h is your home folder. Add any options to the end, such as --port 1864 --keep-days 30
+ExecStart=%h/.local/bin/claude-otel-dashboard
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

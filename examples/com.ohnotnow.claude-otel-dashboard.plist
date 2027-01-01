@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+Runs the dashboard in the background on a Mac, from when you log in.
+
+    cp examples/com.ohnotnow.claude-otel-dashboard.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ohnotnow.claude-otel-dashboard.plist
+
+Is it running?
+
+    launchctl print gui/$(id -u)/com.ohnotnow.claude-otel-dashboard | grep 'state = running'
+
+Restart it, after installing a new version:
+
+    launchctl kickstart -k gui/$(id -u)/com.ohnotnow.claude-otel-dashboard
+
+Stop it, which you also need to do before bootstrap will read any changes to this file:
+
+    launchctl bootout gui/$(id -u)/com.ohnotnow.claude-otel-dashboard
+
+Its output goes to ~/Library/Logs/claude-otel-dashboard.log
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.ohnotnow.claude-otel-dashboard</string>
+
+    <!-- launchd doesn't understand ~ or $HOME, so a shell works those out.
+         Add any options just before the &gt;&gt;, such as: -port 1864 -keep-days 30
+         (One dash or two both work, but a comment like this can't contain two.) -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>exec "$HOME/.local/bin/claude-otel-dashboard" &gt;&gt; "$HOME/Library/Logs/claude-otel-dashboard.log" 2&gt;&amp;1</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Start it again if it crashes, but not if it was stopped on purpose -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+</dict>
+</plist>

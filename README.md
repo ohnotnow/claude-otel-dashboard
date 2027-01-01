@@ -23,6 +23,8 @@ Then open http://127.0.0.1:1701.
 
 `make install` copies the program to `~/.local/bin`. Use `make` on its own to leave it in the folder you cloned.
 
+That runs it in your terminal until you press Ctrl+C, which is fine for trying it out. To leave it running, see [Keeping it running](#keeping-it-running).
+
 If something else has port 1701, pick another. `--port` wins if you set both:
 
 ```shell
@@ -31,6 +33,28 @@ CLAUDE_DASHBOARD_PORT=1864 claude-otel-dashboard
 ```
 
 The database is `claude-otel-dashboard/telemetry.db` in your user config folder: `~/Library/Application Support` on a Mac, `~/.config` on Linux. `--db` puts it somewhere else.
+
+### Keeping it running
+
+There's an example for each system that starts the dashboard when you log in and restarts it if it crashes. Both run it from `~/.local/bin`, where `make install` puts it. Stop any copy in your terminal first, as they'd both want the same port.
+
+On a Mac, with launchd:
+
+```shell
+cp examples/com.ohnotnow.claude-otel-dashboard.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ohnotnow.claude-otel-dashboard.plist
+```
+
+On Linux, with systemd:
+
+```shell
+mkdir -p ~/.config/systemd/user
+cp examples/claude-otel-dashboard.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now claude-otel-dashboard
+```
+
+To change the port or other options, edit your copy. The comments at the top of [the launchd file](examples/com.ohnotnow.claude-otel-dashboard.plist) and [the systemd file](examples/claude-otel-dashboard.service) say how to check on it, restart it and stop it.
 
 ### How much it keeps
 

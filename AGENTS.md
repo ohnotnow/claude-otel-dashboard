@@ -8,6 +8,7 @@ A local Go program that receives Claude Code's OpenTelemetry, stores it in SQLit
 - `internal/dashboard/`: `otlp.go` (parsing), `record.go` (storing), `store.go` (reading), `usage.go` (chart totals), `live.go` (the live feed), `trim.go` (deleting old data), `server.go` (routes) and `migrate.go` (the schema).
 - `web/src/`: the React pages. `web/web.go` builds `web/dist` into the program.
 - `run_claude.sh`: starts Claude Code with its telemetry pointed here.
+- `examples/`: launchd and systemd files for keeping it running.
 
 ## Commands
 

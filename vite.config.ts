@@ -1,33 +1,22 @@
-import inertia from '@inertiajs/vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import laravel from 'laravel-vite-plugin';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
-export default defineConfig(({ isSsrBuild }) => ({
+export default defineConfig({
+    root: 'web',
     lint: {
-        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
+        ignorePatterns: ['web/dist/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     fmt: {
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        ignorePatterns: ['**/*.md', 'web/dist/**', '.github/**'],
     },
-    plugins: lazyPlugins(() => [
-        laravel({
-            input: 'resources/js/app.tsx',
-            refresh: ['resources/views/**'],
-            detectTls: false,
-        }),
-        inertia(),
-        react(),
-        tailwindcss(),
-    ]),
-    ssr: isSsrBuild ? { noExternal: true } : undefined,
+    plugins: lazyPlugins(() => [react(), tailwindcss()]),
     server: {
-        host: 'localhost',
-        watch: { ignored: ['**/storage/**', '**/target/**'] },
+        // npm run dev shows the pages from here and everything else from the running dashboard...
+        proxy: { '/api': 'http://127.0.0.1:1701' },
     },
-}));
+});

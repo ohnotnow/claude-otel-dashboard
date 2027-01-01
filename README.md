@@ -1,23 +1,48 @@
 # Claude OTEL Dashboard
 
-A live, LCARS-flavoured view of what Claude Code is doing on your machine: prompts, tool calls, API requests, cost, and a timeline of every turn. It takes OpenTelemetry straight from Claude Code, for as many projects at once as you like. Built with Laravel for Rust, Inertia and React.
+A live, LCARS-flavoured view of what Claude Code is doing on your machine: prompts, tool calls, API requests, cost, and a timeline of every turn. It takes OpenTelemetry straight from Claude Code, for as many projects at once as you like.
 
-**It stores everything it is sent, unmasked, including any secret on a command line.** It has no login. Keep it on `127.0.0.1`, and use `tailscale serve` to see it from another device.
+It's one program with nothing else to run. Everything is kept in a SQLite file.
+
+**It stores everything it is sent, unmasked, including any secret on a command line.** It has no login, so it only listens on `127.0.0.1`. To see it from another device, use `tailscale serve`.
 
 ## Running it
 
-It runs under bothy, which provides MariaDB:
+Build it from source with Go 1.26 or later and Node 22.18 or later:
 
 ```shell
-npm install
-bothy assets
-bothy start
-bothy artisan migrate
+make install
+claude-otel-dashboard
 ```
 
-The dashboard is at https://claude-otel-dashboard.bothy.localhost. `bothy info` shows the port the app listens on, normally 8000.
+Then open http://127.0.0.1:1701.
+
+`make install` copies the program to `~/.local/bin`. Use `make` on its own to leave it in this folder.
+
+If something else has port 1701, pick another. `--port` wins if you set both:
+
+```shell
+claude-otel-dashboard --port 1864
+CLAUDE_DASHBOARD_PORT=1864 claude-otel-dashboard
+```
+
+The database is `claude-otel-dashboard/telemetry.db` in your user config folder: `~/Library/Application Support` on a Mac, `~/.config` on Linux. `--db` puts it somewhere else. Nothing is deleted automatically, and you can delete the file to start again.
 
 ## Pointing Claude Code at it
+
+Use one of these, not both: the settings file overrides the script.
+
+### For one session
+
+Start Claude Code with [`run_claude.sh`](run_claude.sh) from your project's folder:
+
+```shell
+/path/to/run_claude.sh
+```
+
+It names the project after the folder, and passes any arguments on to `claude`. It reads `CLAUDE_DASHBOARD_PORT` too.
+
+### For every session
 
 Add these to the `env` block of `~/.claude/settings.json`, then restart Claude Code. They don't work from a project's own settings: Claude Code ignores them there.
 
@@ -29,7 +54,7 @@ Add these to the `env` block of `~/.claude/settings.json`, then restart Claude C
         "OTEL_LOGS_EXPORTER": "otlp",
         "OTEL_TRACES_EXPORTER": "otlp",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:8000/api",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1701",
         "OTEL_LOGS_EXPORT_INTERVAL": "1000",
         "OTEL_TRACES_EXPORT_INTERVAL": "1000",
         "OTEL_METRICS_INCLUDE_REPOSITORY": "true",
@@ -41,17 +66,9 @@ Add these to the `env` block of `~/.claude/settings.json`, then restart Claude C
 }
 ```
 
-The protocol must be `http/json`. The app doesn't read protobuf or gRPC.
+Each project is named after its git `origin` remote. Folders without one appear together as "Unlabelled".
 
-### Project names
-
-A project is named after its git `origin` remote. For folders without one, this shell function uses the folder's name instead. It works for names without spaces or commas:
-
-```shell
-claude() { OTEL_RESOURCE_ATTRIBUTES="project.name=${PWD##*/}" command claude "$@"; }
-```
-
-Sessions with neither appear as "Unlabelled".
+The protocol must be `http/json`. The dashboard doesn't read protobuf or gRPC.
 
 ## Streamer mode
 
@@ -59,16 +76,19 @@ The Streamer button covers prompts, commands and output, so you can share your s
 
 ## How it fits together
 
-- `POST /api/v1/logs` and `/api/v1/traces` take OTLP JSON. `src/support/otlp.rs` parses it and `src/actions/telemetry.rs` stores it.
-- `GET /events` is a server-sent event stream of new events, which the pages use to update live. It works within one app process only.
+- `POST /v1/logs` and `/v1/traces` take OTLP JSON. `internal/dashboard/otlp.go` parses it and `record.go` stores it.
+- `GET /api/live` is a server-sent event stream of new events. A hidden tab disconnects, then catches up when you return to it.
+- `web/src` is the React front end. `npm run build` puts it in `web/dist`, and Go builds that into the program.
 - Metrics aren't collected. The charts come from events, which carry the same cost and token figures.
-- Nothing is deleted automatically.
 
-## Checks
+## Working on it
 
 ```shell
-bothy test
-bothy cargo clippy --all-targets
-npm run check
-npm run test
+make test
 ```
+
+For the pages, leave the dashboard running on port 1701 and run `npm run dev`, which reloads as you edit.
+
+## Licence
+
+[MIT](LICENSE)

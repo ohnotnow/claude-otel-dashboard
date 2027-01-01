@@ -1,0 +1,162 @@
+// Command claude-otel-dashboard collects Claude Code's telemetry and shows it live in the browser.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/ohnotnow/claude-otel-dashboard/internal/dashboard"
+	"github.com/ohnotnow/claude-otel-dashboard/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
+const (
+	defaultPort = 1701
+	portEnv     = "CLAUDE_DASHBOARD_PORT"
+)
+
+const usage = `claude-otel-dashboard: a live view of what Claude Code is doing
+
+Usage:
+  claude-otel-dashboard [--port <number>] [--db <path>]
+
+  --port      the port to listen on (default 1701, or CLAUDE_DASHBOARD_PORT if it's set)
+  --db        where to keep the database (default: your user config folder)
+  --version   print the version
+`
+
+type options struct {
+	port        int
+	database    string
+	showVersion bool
+}
+
+func main() {
+	err := run(os.Args[1:], os.Stdout)
+
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Print(usage)
+		return
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "claude-otel-dashboard: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func parseOptions(args []string, getenv func(string) string) (options, error) {
+	opts := options{port: defaultPort}
+
+	if value := getenv(portEnv); value != "" {
+		port, err := strconv.Atoi(value)
+		if err != nil {
+			return opts, fmt.Errorf("%s should be a port number, not %q", portEnv, value)
+		}
+		opts.port = port
+	}
+
+	flags := flag.NewFlagSet("claude-otel-dashboard", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.IntVar(&opts.port, "port", opts.port, "")
+	flags.StringVar(&opts.database, "db", "", "")
+	flags.BoolVar(&opts.showVersion, "version", false, "")
+
+	if err := flags.Parse(args); err != nil {
+		return opts, err
+	}
+	if flags.NArg() > 0 {
+		return opts, fmt.Errorf("unexpected argument %q (try --help)", flags.Arg(0))
+	}
+	if opts.port < 1 || opts.port > 65535 {
+		return opts, fmt.Errorf("%d isn't a port number: use 1 to 65535", opts.port)
+	}
+
+	return opts, nil
+}
+
+func run(args []string, out io.Writer) error {
+	opts, err := parseOptions(args, os.Getenv)
+	if err != nil {
+		return err
+	}
+	if opts.showVersion {
+		fmt.Fprintf(out, "claude-otel-dashboard %s\n", version)
+		return nil
+	}
+
+	// Listen before touching the database, so a second copy stops here...
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(opts.port))
+	listener, err := net.Listen("tcp", address)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return fmt.Errorf("port %d is already in use. Pick another with --port or %s", opts.port, portEnv)
+	}
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+
+	if opts.database == "" {
+		if opts.database, err = defaultDatabase(); err != nil {
+			return err
+		}
+	}
+
+	store, err := dashboard.Open(opts.database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+
+	fmt.Fprintf(out, "Dashboard  http://%s\nDatabase   %s\n", address, opts.database)
+
+	return serve(listener, dashboard.NewServer(store, web.Files()))
+}
+
+// serve runs until Ctrl+C or SIGTERM. Live streams never finish by themselves, so their
+// context is cancelled first and everything else gets a few seconds to complete.
+func serve(listener net.Listener, handler http.Handler) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	server := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(listener) }()
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+
+	deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	return server.Shutdown(deadline)
+}
+
+func defaultDatabase() (string, error) {
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(config, "claude-otel-dashboard", "telemetry.db"), nil
+}

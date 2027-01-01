@@ -1,0 +1,569 @@
+package dashboard
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+type object = map[string]any
+
+const traceID = "0af7651916cd43dd8448eb211c80319c"
+
+type app struct {
+	*testing.T
+	store   *Store
+	handler http.Handler
+}
+
+func newApp(t *testing.T) app {
+	t.Helper()
+
+	// A space, because the default folder on a Mac is "Application Support"...
+	store, err := Open(filepath.Join(t.TempDir(), "Application Support", "telemetry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	pages := fstest.MapFS{"index.html": {Data: []byte("<title>Dashboard</title>")}}
+
+	return app{t, store, NewServer(store, pages)}
+}
+
+func (a app) send(method, path, body string, headers ...string) *httptest.ResponseRecorder {
+	a.Helper()
+
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Host = "127.0.0.1:1701"
+	for i := 0; i < len(headers); i += 2 {
+		request.Header.Set(headers[i], headers[i+1])
+	}
+	response := httptest.NewRecorder()
+	a.handler.ServeHTTP(response, request)
+
+	return response
+}
+
+func (a app) post(path string, export object) {
+	a.Helper()
+
+	body, err := json.Marshal(export)
+	if err != nil {
+		a.Fatal(err)
+	}
+	if response := a.send("POST", path, string(body)); response.Code != 200 {
+		a.Fatalf("POST %s: %d %s", path, response.Code, response.Body)
+	}
+}
+
+// get decodes a page's JSON into the given value.
+func (a app) get(path string, into any) {
+	a.Helper()
+
+	response := a.send("GET", path, "")
+	if response.Code != 200 {
+		a.Fatalf("GET %s: %d %s", path, response.Code, response.Body)
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), into); err != nil {
+		a.Fatal(err)
+	}
+}
+
+func (a app) events() []Event {
+	a.Helper()
+
+	events, err := a.store.RecentEvents(a.Context(), 0, 1000)
+	if err != nil {
+		a.Fatal(err)
+	}
+
+	return events
+}
+
+func (a app) count(table string) (count int) {
+	a.Helper()
+
+	if err := a.store.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
+		a.Fatal(err)
+	}
+
+	return count
+}
+
+func pairs(values object) []object {
+	list := []object{}
+	for key, value := range values {
+		if number, ok := value.(int); ok {
+			list = append(list, object{"key": key, "value": object{"intValue": fmt.Sprint(number)}})
+			continue
+		}
+		list = append(list, object{"key": key, "value": object{"stringValue": value}})
+	}
+
+	return list
+}
+
+func logExport(project string, at int64, record object) object {
+	return object{"resourceLogs": []object{{
+		"resource": object{"attributes": pairs(object{"project.name": project})},
+		"scopeLogs": []object{{"logRecords": []object{{
+			"timeUnixNano": fmt.Sprint(at),
+			"body":         object{"stringValue": "claude_code.event"},
+			"attributes":   pairs(record),
+			"traceId":      traceID,
+		}}}},
+	}}}
+}
+
+func spanExport(project, name string, record object) object {
+	return object{"resourceSpans": []object{{
+		"resource": object{"attributes": pairs(object{"project.name": project})},
+		"scopeSpans": []object{{"spans": []object{{
+			"traceId":           traceID,
+			"spanId":            "b7ad6b7169203331",
+			"parentSpanId":      "00f067aa0ba902b7",
+			"name":              name,
+			"startTimeUnixNano": "1798750000000000000",
+			"endTimeUnixNano":   "1798750001500000000",
+			"attributes":        pairs(record),
+			"events": []object{{
+				"name":         "tool.output",
+				"timeUnixNano": "1798750001000000000",
+				"attributes":   pairs(object{"output": "hello from the shell"}),
+			}},
+			"status": object{"code": 0},
+		}}}},
+	}}}
+}
+
+const someTime = 1798750000123456789
+
+func value[T any](pointer *T) any {
+	if pointer == nil {
+		return nil
+	}
+
+	return *pointer
+}
+
+func expect(t testing.TB, what string, got, want any) {
+	t.Helper()
+
+	if got != want {
+		t.Errorf("%s: got %v, want %v", what, got, want)
+	}
+}
+
+func TestAnAPIRequestIsStoredWithItsCostAndTokens(t *testing.T) {
+	app := newApp(t)
+
+	app.post("/v1/logs", logExport("alpha", someTime, object{
+		"event.name": "api_request", "event.sequence": 7, "session.id": "session-one", "model": "claude-test",
+		"cost_usd": "0.0125", "input_tokens": 120, "output_tokens": "45", "cache_read_tokens": 9000,
+	}))
+
+	event := app.events()[0]
+	project, err := app.store.Project(t.Context(), event.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expect(t, "name", event.Name, "api_request")
+	expect(t, "cost", value(event.CostMicros), int64(12_500))
+	expect(t, "input tokens", value(event.InputTokens), int64(120))
+	expect(t, "output tokens", value(event.OutputTokens), int64(45))
+	expect(t, "cache reads", value(event.CacheReadTokens), int64(9000))
+	expect(t, "trace", value(event.TraceID), traceID)
+	expect(t, "project", project.Name, "alpha")
+}
+
+func TestAToolCallKeepsItsFullCommandUnmasked(t *testing.T) {
+	app := newApp(t)
+	command := "curl -H 'X-Api-Key: 1234abcd' http://127.0.0.1/orders"
+	parameters, _ := json.Marshal(object{"bash_command": "curl", "full_command": command})
+
+	app.post("/v1/logs", logExport("alpha", someTime, object{
+		"event.name": "tool_result", "session.id": "one", "tool_name": "Bash", "success": "false",
+		"tool_parameters": string(parameters),
+	}))
+
+	event := app.events()[0]
+	expect(t, "summary", value(event.Summary), command)
+	expect(t, "failed", event.Failed, true)
+
+	var details struct{ Attributes map[string]string }
+	app.get(fmt.Sprintf("/api/events/%d", event.ID), &details)
+	expect(t, "tool_parameters", details.Attributes["tool_parameters"], string(parameters))
+}
+
+func TestAResentBatchIsStoredOnce(t *testing.T) {
+	app := newApp(t)
+
+	for range 2 {
+		app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": "one", "prompt": "Hi"}))
+		app.post("/v1/traces", spanExport("alpha", "claude_code.tool", object{"session.id": "one"}))
+	}
+
+	expect(t, "events", app.count("events"), 1)
+	expect(t, "spans", app.count("spans"), 1)
+	expect(t, "sessions", app.count("sessions"), 1)
+	expect(t, "projects", app.count("projects"), 1)
+}
+
+func TestASpanIsStoredWithItsTimingAndToolOutput(t *testing.T) {
+	app := newApp(t)
+
+	app.post("/v1/traces", spanExport("alpha", "claude_code.tool", object{
+		"session.id": "one", "tool_name": "Bash", "full_command": "echo hello",
+	}))
+
+	spans, err := app.store.SessionSpans(t.Context(), 1, 10)
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("got %v, %v", spans, err)
+	}
+	expect(t, "name", spans[0].Name, "tool")
+	expect(t, "duration", spans[0].DurationUS, int64(1_500_000))
+	expect(t, "parent", value(spans[0].ParentSpanID), "00f067aa0ba902b7")
+	expect(t, "summary", value(spans[0].Summary), "Bash: echo hello")
+	expect(t, "failed", spans[0].Failed, false)
+
+	var details struct {
+		Events []struct {
+			Name       string
+			Attributes map[string]string
+		}
+	}
+	app.get(fmt.Sprintf("/api/spans/%d", spans[0].ID), &details)
+	expect(t, "output", details.Events[0].Attributes["output"], "hello from the shell")
+}
+
+func TestASessionWithoutALabelIsNamedAfterItsRepository(t *testing.T) {
+	app := newApp(t)
+
+	app.post("/v1/logs", logExport("", someTime, object{
+		"event.name": "user_prompt", "session.id": "one",
+		"vcs.repository.url.full": "https://git.test/crew/holodeck", "vcs.repository.name": "holodeck",
+	}))
+
+	projects, err := app.store.Projects(t.Context())
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("got %v, %v", projects, err)
+	}
+	expect(t, "name", projects[0].Name, "holodeck")
+}
+
+func TestASessionWhoseSpansArriveFirstMovesToItsProject(t *testing.T) {
+	app := newApp(t)
+	repository := object{
+		"event.name": "user_prompt", "session.id": "one",
+		"vcs.repository.url.full": "https://git.test/crew/holodeck", "vcs.repository.name": "holodeck",
+	}
+
+	app.post("/v1/traces", spanExport("", "claude_code.hook", object{"session.id": "one"}))
+	app.post("/v1/traces", spanExport("", "claude_code.hook", object{"session.id": "nameless"}))
+	app.post("/v1/logs", logExport("", someTime, repository))
+	app.post("/v1/traces", spanExport("", "claude_code.tool", object{"session.id": "one"}))
+
+	names := map[string]string{}
+	projects, _ := app.store.Projects(t.Context())
+	sessions, _ := app.store.RecentSessions(t.Context(), 0, 10)
+	for _, session := range sessions {
+		for _, project := range projects {
+			if project.ID == session.ProjectID {
+				names[session.UUID] = project.Name
+			}
+		}
+	}
+	expect(t, "the session with a repository", names["one"], "holodeck")
+	expect(t, "the other session", names["nameless"], "Unlabelled")
+}
+
+func TestABodyThatIsNotOTLPJSONIsRefused(t *testing.T) {
+	app := newApp(t)
+
+	for _, body := range []string{`{"resourceLogs": "nonsense"}`, "\x0a\x02protobuf", ""} {
+		expect(t, body, app.send("POST", "/v1/logs", body).Code, http.StatusBadRequest)
+	}
+	expect(t, "events", app.count("events"), 0)
+}
+
+func TestEveryKindOfAttributeIsUnwrapped(t *testing.T) {
+	var attrs attributes
+	err := json.Unmarshal([]byte(`[
+		{"key": "big", "value": {"intValue": "9007199254740993"}},
+		{"key": "number", "value": {"intValue": 42}},
+		{"key": "ratio", "value": {"doubleValue": 0.5}},
+		{"key": "yes", "value": {"boolValue": true}},
+		{"key": "list", "value": {"arrayValue": {"values": [{"stringValue": "a"}, {"intValue": "2"}]}}},
+		{"key": "map", "value": {"kvlistValue": {"values": [{"key": "inner", "value": {"stringValue": "b"}}]}}},
+		{"key": "empty", "value": {}},
+		{"value": {"stringValue": "no key"}},
+		"nonsense"
+	]`), &attrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, _ := json.Marshal(attrs)
+	expect(t, "attributes", string(encoded),
+		`{"big":9007199254740993,"empty":null,"list":["a",2],"map":{"inner":"b"},"number":42,"ratio":0.5,"yes":true}`)
+}
+
+type bridgePage struct {
+	Project  *Project
+	Projects []Project
+	Events   []struct{ ID int64 }
+	Sessions []struct{ ID int64 }
+	Usage    struct {
+		Totals  Totals
+		Buckets []Totals
+		Tools   []ToolUsage
+	}
+}
+
+func TestTheBridgeShowsEveryProjectAndAProjectPageShowsOnlyItsOwn(t *testing.T) {
+	app := newApp(t)
+	now := time.Now().UnixNano()
+	for _, name := range []string{"alpha", "beta"} {
+		app.post("/v1/logs", logExport(name, now, object{
+			"event.name": "api_request", "session.id": "session-" + name, "cost_usd_micros": 500,
+		}))
+		app.post("/v1/logs", logExport(name, now, object{
+			"event.name": "tool_result", "session.id": "session-" + name, "tool_name": "Bash", "success": "false", "duration_ms": 20,
+		}))
+	}
+
+	var all, one bridgePage
+	app.get("/api/projects", &all)
+	app.get("/api/projects/1?hours=24", &one)
+
+	expect(t, "all: projects", len(all.Projects), 2)
+	expect(t, "all: events", len(all.Events), 4)
+	expect(t, "all: sessions", len(all.Sessions), 2)
+	expect(t, "all: cost", all.Usage.Totals.CostMicros, int64(1000))
+	expect(t, "all: tools", all.Usage.Tools[0], ToolUsage{"Bash", 2, 2, 40})
+	expect(t, "all: latest bucket", all.Usage.Buckets[len(all.Usage.Buckets)-1].CostMicros, int64(1000))
+
+	expect(t, "one: project", one.Project.Name, "alpha")
+	expect(t, "one: projects", len(one.Projects), 2)
+	expect(t, "one: events", len(one.Events), 2)
+	expect(t, "one: sessions", len(one.Sessions), 1)
+	expect(t, "one: cost", one.Usage.Totals.CostMicros, int64(500))
+	expect(t, "one: tools", one.Usage.Tools[0], ToolUsage{"Bash", 1, 1, 20})
+}
+
+func TestUsageLeavesOutAnythingBeforeThePeriod(t *testing.T) {
+	app := newApp(t)
+	now := time.Now()
+	for _, age := range []time.Duration{0, 30 * time.Minute, 2 * time.Hour} {
+		app.post("/v1/logs", logExport("alpha", now.Add(-age).UnixNano(), object{"event.name": "user_prompt", "session.id": "one"}))
+	}
+
+	usage, err := app.store.Usage(t.Context(), 1, 0, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var charted int64
+	for _, bucket := range usage.Buckets {
+		charted += bucket.Prompts
+	}
+	expect(t, "total", usage.Totals.Prompts, int64(2))
+	expect(t, "charted", charted, int64(2))
+}
+
+func TestABadPeriodOrAMissingPageIsRefused(t *testing.T) {
+	app := newApp(t)
+
+	for path, status := range map[string]int{
+		"/api/projects?hours=0":   400,
+		"/api/projects?hours=169": 400,
+		"/api/projects?hours=abc": 400,
+		"/api/projects/99":        404,
+		"/api/sessions/99":        404,
+		"/api/sessions/abc":       404,
+		"/api/events/99":          404,
+		"/api/spans/99":           404,
+		"/nowhere":                404,
+		"/":                       200,
+		"/projects/1":             200,
+		"/sessions/1":             200,
+	} {
+		expect(t, path, app.send("GET", path, "").Code, status)
+	}
+}
+
+func TestAnEmptyDatabaseSendsListsRatherThanNulls(t *testing.T) {
+	app := newApp(t)
+
+	body := app.send("GET", "/api/projects", "").Body.String()
+	for _, list := range []string{"projects", "sessions", "events", "tools"} {
+		if !strings.Contains(body, fmt.Sprintf("%q:[]", list)) {
+			t.Errorf("%s isn't an empty list in %s", list, body)
+		}
+	}
+}
+
+func TestASessionPageLeavesOutOtherSessions(t *testing.T) {
+	app := newApp(t)
+	for _, id := range []string{"other", "mine"} {
+		app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": id}))
+	}
+	app.post("/v1/traces", spanExport("alpha", "claude_code.interaction", object{"session.id": "mine"}))
+
+	var mine, other struct {
+		Session struct {
+			UUID string `json:"session_uuid"`
+		}
+		Events []struct{ ID int64 }
+		Spans  []struct{ ID int64 }
+	}
+	app.get("/api/sessions/2", &mine)
+	app.get("/api/sessions/1", &other)
+
+	expect(t, "session", mine.Session.UUID, "mine")
+	expect(t, "events", len(mine.Events), 1)
+	expect(t, "spans", len(mine.Spans), 1)
+	expect(t, "the other session's spans", len(other.Spans), 0)
+}
+
+func TestAnOpenPageCatchesUpAndThenHearsNewEvents(t *testing.T) {
+	app := newApp(t)
+	server := httptest.NewServer(app.handler)
+	defer server.Close()
+
+	for _, prompt := range []string{"seen", "missed"} {
+		app.post("/v1/logs", logExport("alpha", someTime, object{
+			"event.name": "user_prompt", "session.id": prompt, "prompt": prompt,
+		}))
+	}
+
+	response, err := http.Get(server.URL + "/api/live?after=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	expect(t, "content type", response.Header.Get("Content-Type"), "text/event-stream")
+
+	app.post("/v1/logs", logExport("alpha", someTime, object{
+		"event.name": "user_prompt", "session.id": "new", "prompt": "new",
+	}))
+
+	lines := bufio.NewScanner(response.Body)
+	for _, want := range []string{"missed", "new"} {
+		var event struct{ Summary string }
+		for lines.Scan() {
+			if data, found := strings.CutPrefix(lines.Text(), "data: "); found {
+				if err := json.Unmarshal([]byte(data), &event); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		expect(t, "next event", event.Summary, want)
+	}
+}
+
+func TestAPageThatFallsBehindIsDisconnected(t *testing.T) {
+	var feed liveFeed
+	slow, _ := feed.watch()
+	feed.publish(make([]Event, cap(slow)+1))
+
+	heard := 0
+	for range slow {
+		heard++
+	}
+	expect(t, "events before the channel closed", heard, cap(slow))
+
+	quick, stop := feed.watch()
+	feed.publish([]Event{{ID: 1}})
+	expect(t, "the next page still hears events", (<-quick).ID, int64(1))
+	stop()
+}
+
+func TestSeveralSessionsCanReportAtOnce(t *testing.T) {
+	app := newApp(t)
+
+	var wait sync.WaitGroup
+	for session := range 8 {
+		wait.Go(func() {
+			for sequence := range 25 {
+				export, _ := json.Marshal(logExport("alpha", someTime, object{
+					"event.name": "user_prompt", "session.id": fmt.Sprint(session), "event.sequence": sequence,
+				}))
+				if response := app.send("POST", "/v1/logs", string(export)); response.Code != 200 {
+					t.Errorf("session %d: %d %s", session, response.Code, response.Body)
+				}
+				if response := app.send("GET", "/api/projects", ""); response.Code != 200 {
+					t.Errorf("reading: %d %s", response.Code, response.Body)
+				}
+			}
+		})
+	}
+	wait.Wait()
+
+	expect(t, "events", app.count("events"), 200)
+	expect(t, "sessions", app.count("sessions"), 8)
+}
+
+func TestOnlyThisMachinesOwnAddressesAreAnswered(t *testing.T) {
+	app := newApp(t)
+
+	for host, status := range map[string]int{
+		"127.0.0.1:1701":         200,
+		"localhost:1701":         200,
+		"[::1]:1701":             200,
+		"bridge.tail1234.ts.net": 200,
+		"evil.example":           403,
+		"localhost.evil.example": 403,
+		"evil.example:1701":      403,
+	} {
+		request := httptest.NewRequest("GET", "/api/projects", nil)
+		request.Host = host
+		request.Header.Set("X-Forwarded-Host", "localhost")
+		response := httptest.NewRecorder()
+		app.handler.ServeHTTP(response, request)
+		expect(t, host, response.Code, status)
+	}
+}
+
+func TestAnotherWebsiteCannotPostTelemetry(t *testing.T) {
+	app := newApp(t)
+
+	expect(t, "another site", app.send("POST", "/v1/logs", "{}", "Origin", "https://evil.example").Code, 403)
+	expect(t, "another site, by fetch metadata", app.send("POST", "/v1/logs", "{}", "Sec-Fetch-Site", "cross-site").Code, 403)
+	expect(t, "Claude Code", app.send("POST", "/v1/logs", "{}").Code, 200)
+}
+
+func TestReopeningADatabaseKeepsItsData(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "telemetry.db")
+	for range 2 {
+		store, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.RecordLogs(t.Context(), logsExport{}); err != nil {
+			t.Fatal(err)
+		}
+		store.Close()
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.db.Exec("INSERT INTO schema_version (version) VALUES (999)")
+	store.Close()
+
+	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "newer release") {
+		t.Errorf("a newer database should be refused, got %v", err)
+	}
+}

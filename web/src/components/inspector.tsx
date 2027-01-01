@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { fetchJson } from '../lib/api';
 import { words } from '../lib/format';
 import { isPersonal } from '../lib/redact';
+import { Drawer } from './drawer';
 import { Captured, useStreamer } from './streamer';
 
 export interface Subject {
@@ -33,11 +34,8 @@ const HEADLINES = [
 
 /** Everything Claude Code sent about one event or span. */
 export function Inspector({ subject, onClose }: { subject: Subject; onClose: () => void }) {
-    const dialog = useRef<HTMLDialogElement>(null);
     const [details, setDetails] = useState<Details | null>(null);
     const [failed, setFailed] = useState(false);
-
-    useEffect(() => dialog.current?.showModal(), []);
 
     useEffect(() => {
         const request = new AbortController();
@@ -50,39 +48,17 @@ export function Inspector({ subject, onClose }: { subject: Subject; onClose: () 
     }, [subject]);
 
     return (
-        <dialog
-            ref={dialog}
-            onClose={onClose}
-            onClick={(event) => event.target === dialog.current && dialog.current.close()}
-            aria-labelledby="inspector-title"
-            className="m-0 ml-auto h-full max-h-none w-full max-w-4xl bg-panel text-cream backdrop:bg-black/70"
-        >
-            <div className="min-h-full p-6">
-                <div className="scanlines mb-6 flex items-center justify-between gap-4 rounded-3xl bg-amber px-6 py-3 text-ink">
-                    <h2 id="inspector-title" className="font-display text-3xl font-extrabold uppercase">
-                        {subject.title}
-                    </h2>
-                    <button
-                        type="button"
-                        onClick={() => dialog.current?.close()}
-                        className="cursor-pointer rounded-full bg-ink px-5 py-2 font-display text-xl font-bold text-cream uppercase"
-                    >
-                        Close
-                    </button>
-                </div>
-                {failed && <p role="alert">Couldn&apos;t load the details. Close this and try again.</p>}
-                {!details && !failed && <p role="status">Loading…</p>}
-                {details && <Fields attributes={details.attributes} />}
-                {details?.events?.map((event, index) => (
-                    <section key={index} className="mt-8">
-                        <h3 className="mb-3 font-display text-2xl font-bold text-cyan uppercase">
-                            {words(event.name)}
-                        </h3>
-                        <Fields attributes={event.attributes} />
-                    </section>
-                ))}
-            </div>
-        </dialog>
+        <Drawer title={subject.title} onClose={onClose}>
+            {failed && <p role="alert">Couldn&apos;t load the details. Close this and try again.</p>}
+            {!details && !failed && <p role="status">Loading…</p>}
+            {details && <Fields attributes={details.attributes} />}
+            {details?.events?.map((event, index) => (
+                <section key={index} className="mt-8">
+                    <h3 className="mb-3 font-display text-2xl font-bold text-cyan uppercase">{words(event.name)}</h3>
+                    <Fields attributes={event.attributes} />
+                </section>
+            ))}
+        </Drawer>
     );
 }
 

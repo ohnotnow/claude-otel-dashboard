@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { count, dollars, duration, time, words } from '../lib/format';
 import type { Project, TelemetryEvent } from '../types';
@@ -42,38 +42,59 @@ export function Feed({ events, projects, project, onInspect }: Props) {
             <ol className="relative max-h-[42rem] overflow-y-auto">
                 {shown.map((event) => (
                     <li key={event.id}>
-                        <button
-                            type="button"
-                            onClick={() => onInspect({ kind: 'events', id: event.id, title: words(event.name) })}
-                            className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-lg px-2 py-2 text-left hover:bg-edge md:grid-cols-[6rem_11rem_minmax(0,1fr)_auto]"
-                        >
-                            <time dateTime={event.occurred_at} className="font-mono text-base text-cream/80">
-                                {time(event.occurred_at)}
-                            </time>
-                            <span
-                                className={`justify-self-start rounded-md px-3 py-0.5 font-display text-lg font-bold text-ink uppercase ${chipColour(event)}`}
-                            >
-                                {event.failed && 'Failed: '}
-                                {event.tool_name ?? words(event.name)}
-                            </span>
-                            <span className="col-span-2 flex min-w-0 gap-3 font-mono text-base md:col-span-1">
-                                {!project && <span className="shrink-0 text-cyan">{names.get(event.project_id)}</span>}
-                                {event.agent_id && <span className="shrink-0 text-violet">subagent</span>}
-                                {event.name === 'tool_decision' && <span className="shrink-0">decision</span>}
-                                {event.summary ? (
-                                    <Summary text={event.summary} project={names.get(event.project_id)} />
-                                ) : (
-                                    <span className="min-w-0 truncate">{event.model}</span>
-                                )}
-                            </span>
-                            <span className="col-span-2 font-mono text-base text-cream/80 md:col-span-1 md:text-right">
-                                {measurements(event)}
-                            </span>
-                        </button>
+                        <EventRow
+                            event={event}
+                            name={names.get(event.project_id)}
+                            named={!project}
+                            onInspect={onInspect}
+                        />
                     </li>
                 ))}
             </ol>
         </Panel>
+    );
+}
+
+interface RowProps {
+    event: TelemetryEvent;
+    /** The project's name, and whether to show it. */
+    name?: string;
+    named: boolean;
+    onInspect: (subject: Subject) => void;
+    children?: ReactNode;
+}
+
+export function EventRow({ event, name, named, onInspect, children }: RowProps) {
+    return (
+        <button
+            type="button"
+            onClick={() => onInspect({ kind: 'events', id: event.id, title: words(event.name) })}
+            className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-lg px-2 py-2 text-left hover:bg-edge md:grid-cols-[6rem_11rem_minmax(0,1fr)_auto]"
+        >
+            <time dateTime={event.occurred_at} className="font-mono text-base text-cream/80">
+                {time(event.occurred_at)}
+            </time>
+            <span
+                className={`justify-self-start rounded-md px-3 py-0.5 font-display text-lg font-bold text-ink uppercase ${chipColour(event)}`}
+            >
+                {event.failed && 'Failed: '}
+                {event.tool_name ?? words(event.name)}
+            </span>
+            <span className="col-span-2 flex min-w-0 gap-3 font-mono text-base md:col-span-1">
+                {named && <span className="shrink-0 text-cyan">{name}</span>}
+                {event.agent_id && <span className="shrink-0 text-violet">subagent</span>}
+                {event.name === 'tool_decision' && <span className="shrink-0">decision</span>}
+                {event.summary ? (
+                    <Summary text={event.summary} project={name} />
+                ) : (
+                    <span className="min-w-0 truncate">{event.model}</span>
+                )}
+            </span>
+            <span className="col-span-2 font-mono text-base text-cream/80 md:col-span-1 md:text-right">
+                {measurements(event)}
+            </span>
+            {children}
+        </button>
     );
 }
 

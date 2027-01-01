@@ -44,6 +44,11 @@ export interface TelemetryEvent {
     routine: boolean;
 }
 
+export interface Failure extends TelemetryEvent {
+    /** Why, if Claude Code said. */
+    error: string | null;
+}
+
 export interface TelemetrySpan {
     id: number;
     trace_id: string;

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { fetchJson } from '../lib/api';
 import { count, dollars, duration, time } from '../lib/format';
-import type { Project, TelemetryEvent, TelemetrySpan, Turn } from '../types';
+import type { Failure, Project, TelemetryEvent, TelemetrySpan, Turn } from '../types';
+import { FailureList } from './failures';
 import type { Subject } from './inspector';
 import { Captured } from './streamer';
 import { Waterfall } from './waterfall';
@@ -60,6 +61,7 @@ export function Turns({ session, project, turns, onInspect }: Props) {
 
 interface TurnDetails {
     messages: TelemetryEvent[];
+    failures: Failure[];
     spans: TelemetrySpan[];
 }
 
@@ -105,6 +107,17 @@ function Details({ session, project, turn, onInspect }: Omit<Props, 'turns'> & {
                     </li>
                 ))}
             </ul>
+            {details.failures.length > 0 && (
+                <section aria-label="Failures">
+                    <h3 className="mb-1 px-2 font-display text-lg font-bold text-alert uppercase">What failed</h3>
+                    <FailureList
+                        failures={details.failures}
+                        projects={[project]}
+                        project={project}
+                        onInspect={onInspect}
+                    />
+                </section>
+            )}
             {details.spans.length > 0 ? (
                 <Waterfall spans={details.spans} project={project} onInspect={onInspect} />
             ) : (

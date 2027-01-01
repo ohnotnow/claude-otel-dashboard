@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Bars } from '../components/bars';
 import { ClearData } from '../components/clear-data';
 import { Console, Panel, projectColour } from '../components/console';
+import { FailuresDrawer } from '../components/failures';
 import { Feed } from '../components/feed';
 import { Inspector, type Subject } from '../components/inspector';
 import { Captured } from '../components/streamer';
@@ -21,6 +22,9 @@ const PERIODS = [
 export default function Bridge(page: BridgePage & { reload: () => void }) {
     const { project, projects, hours, usage, sessions, reload } = page;
     const [subject, setSubject] = useState<Subject | null>(null);
+    // Which failures are open: a tool's, or '' for all of them. The period is fixed on opening, so it can't shift...
+    const [failures, setFailures] = useState<{ tool: string; since: string } | null>(null);
+    const showFailures = (tool: string) => setFailures({ tool, since: usage.buckets[0].starts_at });
     const { events, connected } = useLiveEvents(
         page.events,
         (event) => !project || event.project_id === project.id,
@@ -78,6 +82,7 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                     label="Failures"
                     value={count(totals.failures)}
                     colour={totals.failures ? 'bg-alert' : 'bg-sky'}
+                    onOpen={totals.failures ? () => showFailures('') : undefined}
                 />
             </dl>
 
@@ -128,27 +133,62 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                     </ul>
                 </Panel>
                 <Panel title="Tools">
-                    <Tools tools={usage.tools.slice(0, 10)} />
+                    <Tools tools={usage.tools.slice(0, 10)} onOpen={showFailures} />
                 </Panel>
             </div>
 
             <Feed events={events} projects={projects} project={project} onInspect={setSubject} />
 
+            {failures && (
+                <FailuresDrawer
+                    {...failures}
+                    projects={projects}
+                    project={project}
+                    onInspect={setSubject}
+                    onClose={() => setFailures(null)}
+                />
+            )}
             {subject && <Inspector subject={subject} onClose={() => setSubject(null)} />}
         </Console>
     );
 }
 
-function Tile({ label, value, colour }: { label: string; value: string; colour: string }) {
+interface TileProps {
+    label: string;
+    value: string;
+    colour: string;
+    /** Makes the whole tile a button. */
+    onOpen?: () => void;
+}
+
+function Tile({ label, value, colour, onOpen }: TileProps) {
     return (
-        <div className={`scanlines flex flex-col-reverse justify-end rounded-3xl px-5 py-4 text-ink ${colour}`}>
-            <dt className="font-display text-xl font-bold uppercase">{label}</dt>
-            <dd className="font-display text-5xl font-extrabold">{value}</dd>
+        <div
+            className={`scanlines relative flex flex-col-reverse justify-end rounded-3xl px-5 py-4 text-ink ${colour} ${onOpen ? 'focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-cream hover:brightness-115' : ''}`}
+        >
+            <dt className="font-display text-xl font-bold uppercase">
+                {label}
+                {onOpen && <span aria-hidden="true"> ▸</span>}
+            </dt>
+            <dd className="font-display text-5xl font-extrabold">
+                {onOpen ? (
+                    <button
+                        type="button"
+                        aria-label={`${value} ${label.toLowerCase()}: show them`}
+                        onClick={onOpen}
+                        className="cursor-pointer outline-none after:absolute after:inset-0 after:rounded-3xl"
+                    >
+                        {value}
+                    </button>
+                ) : (
+                    value
+                )}
+            </dd>
         </div>
     );
 }
 
-function Tools({ tools }: { tools: Usage['tools'] }) {
+function Tools({ tools, onOpen }: { tools: Usage['tools']; onOpen: (tool: string) => void }) {
     if (tools.length === 0) return <p>No tool calls in this period.</p>;
 
     const most = Math.max(...tools.map((tool) => tool.calls));
@@ -160,7 +200,16 @@ function Tools({ tools }: { tools: Usage['tools'] }) {
                     <div className="flex flex-wrap justify-between gap-x-4 text-lg">
                         <span className="min-w-0 font-semibold break-words">{tool.name}</span>
                         <span className="font-mono text-base">
-                            {tool.failures > 0 && <span className="mr-4 text-alert">{tool.failures} failed</span>}
+                            {tool.failures > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => onOpen(tool.name)}
+                                    className="mr-4 cursor-pointer text-alert underline underline-offset-4 hover:text-cream"
+                                >
+                                    {tool.failures} failed
+                                    <span className="sr-only"> {tool.name} calls: show them</span>
+                                </button>
+                            )}
                             {count(tool.calls)} × {duration(tool.duration_ms / tool.calls)}
                         </span>
                     </div>

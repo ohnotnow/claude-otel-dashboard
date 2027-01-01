@@ -90,6 +90,12 @@ The protocol must be `http/json`. The dashboard doesn't read protobuf or gRPC.
 
 A session is one run of Claude Code. Its page has a line for each prompt, with how long it took, what it cost and whether anything failed. Open one to see what was said and where the time went.
 
+## Failures
+
+Click the Failures total, or a tool's "failed" count, to list what went wrong in the period shown. Opening a prompt on a session's page lists its failures too. Click one for everything recorded about it.
+
+Most tools say why they failed. For shell commands, Claude Code only sends the command itself, not what it printed or its exit code.
+
 ## Red alert
 
 "Red alert" appears at the top when Claude Code's calls to the API have failed in the last two minutes. Otherwise there's nothing there.

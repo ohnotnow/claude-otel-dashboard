@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -169,10 +171,13 @@ func (s *Store) RecentSessions(ctx context.Context, project int64, limit int) ([
 		selectSessions+`WHERE ?1 IN (0, project_id) AND `+hasPrompt+` ORDER BY last_seen_at DESC, id DESC LIMIT ?2`, project, limit)
 }
 
-const selectEvents = `SELECT e.id, s.project_id, e.session_id, e.name, e.occurred_at, e.summary, e.trace_id,
+const eventColumns = `e.id, s.project_id, e.session_id, e.name, e.occurred_at, e.summary, e.trace_id,
 	e.agent_id, e.model, e.tool_name, e.failed, e.duration_ms, e.cost_micros,
-	e.input_tokens, e.output_tokens, e.cache_read_tokens, e.routine
-	FROM events e JOIN sessions s ON s.id = e.session_id `
+	e.input_tokens, e.output_tokens, e.cache_read_tokens, e.routine`
+
+const fromEvents = ` FROM events e JOIN sessions s ON s.id = e.session_id `
+
+const selectEvents = `SELECT ` + eventColumns + fromEvents
 
 func (e *Event) columns() []any {
 	return []any{
@@ -200,6 +205,32 @@ func (s *Store) newestEvents(ctx context.Context, condition string, id int64, li
 			SELECT e.id FROM events e JOIN sessions s ON s.id = e.session_id
 			WHERE `+condition+` AND NOT e.routine ORDER BY e.id DESC LIMIT 1 OFFSET ?2 - 1), 0)
 		ORDER BY e.id DESC LIMIT ?2 * 8`, id, limit)
+}
+
+// Failure is an event that went wrong, and why if Claude Code said so.
+type Failure struct {
+	Event
+	Error *string `json:"error"`
+}
+
+const maxFailures = 500
+
+// Failures lists what went wrong since a moment, newest first. A project of 0 means all of them,
+// and a tool of "" means anything and not only tools.
+func (s *Store) Failures(ctx context.Context, since time.Time, project int64, tool string) ([]Failure, error) {
+	return s.failures(ctx, `e.occurred_at >= ?1 AND ?2 IN (0, s.project_id)
+		AND (?3 = '' OR (e.name = 'tool_result' AND COALESCE(e.tool_name, 'Unknown') = ?3))`, since.UnixNano(), project, tool)
+}
+
+// TurnFailures lists what went wrong in one turn, newest first.
+func (s *Store) TurnFailures(ctx context.Context, session int64, trace string) ([]Failure, error) {
+	return s.failures(ctx, `e.session_id = ? AND e.trace_id = ?`, session, trace)
+}
+
+func (s *Store) failures(ctx context.Context, condition string, args ...any) ([]Failure, error) {
+	return query(ctx, s.db, func(f *Failure) []any { return append(f.Event.columns(), &f.Error) },
+		`SELECT `+eventColumns+`, e.attributes ->> 'error'`+fromEvents+`WHERE e.failed AND `+condition+
+			` ORDER BY e.occurred_at DESC, e.id DESC LIMIT `+strconv.Itoa(maxFailures), args...)
 }
 
 // EventsAfter lists the newest events stored since the one with the given id, newest first.

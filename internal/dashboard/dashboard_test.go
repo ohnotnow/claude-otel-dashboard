@@ -376,6 +376,48 @@ func TestTheBridgeShowsEveryProjectAndAProjectPageShowsOnlyItsOwn(t *testing.T) 
 	expect(t, "one: tools", one.Usage.Tools[0], ToolUsage{"Bash", 1, 1, 20})
 }
 
+func TestFailuresAreListedWithTheirReasons(t *testing.T) {
+	app := newApp(t)
+	now := time.Now()
+	record := func(project string, age time.Duration, values object) {
+		values["session.id"] = project
+		app.post("/v1/logs", logExport(project, now.Add(-age).UnixNano(), values))
+	}
+	record("alpha", time.Minute, object{"event.name": "tool_result", "tool_name": "Read", "success": "false", "error": "No such file"})
+	record("alpha", 2*time.Minute, object{"event.name": "tool_result", "tool_name": "Bash", "success": "false"})
+	record("alpha", 3*time.Minute, object{"event.name": "tool_result", "tool_name": "Bash", "success": "true"})
+	record("alpha", 4*time.Minute, object{"event.name": "tool_decision", "tool_name": "Bash", "decision": "reject"})
+	record("beta", 5*time.Minute, object{"event.name": "api_error", "error": "Overloaded"})
+	record("beta", 2*time.Hour, object{"event.name": "api_error"})
+
+	since := now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	for path, want := range map[string]string{
+		"/api/failures?since=" + since:                          "tool_result tool_result tool_decision api_error",
+		"/api/failures?since=" + since + "&project=2":           "api_error",
+		"/api/failures?since=" + since + "&tool=Bash":           "tool_result",
+		"/api/failures?since=" + since + "&tool=Bash&project=2": "",
+	} {
+		var failures []struct{ Name string }
+		app.get(path, &failures)
+		names := []string{}
+		for _, failure := range failures {
+			names = append(names, failure.Name)
+		}
+		expect(t, path, strings.Join(names, " "), want)
+	}
+
+	var failures []Failure
+	app.get("/api/failures?since="+since, &failures)
+	expect(t, "reason", value(failures[0].Error), "No such file")
+	expect(t, "no reason", value(failures[1].Error), nil)
+
+	var turn struct{ Failures []Failure }
+	app.get("/api/sessions/2/turns/"+traceID, &turn)
+	expect(t, "the turn's failures", len(turn.Failures), 2)
+
+	expect(t, "no time", app.send("GET", "/api/failures", "").Code, 400)
+}
+
 func TestUsageLeavesOutAnythingBeforeThePeriod(t *testing.T) {
 	app := newApp(t)
 	now := time.Now()

@@ -45,6 +45,7 @@ func NewServer(store *Store, pages fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/sessions/{id}", s.session)
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.clearSession)
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{trace}", s.turn)
+	mux.HandleFunc("GET /api/failures", s.failures)
 	mux.HandleFunc("GET /api/events/{id}", s.event)
 	mux.HandleFunc("GET /api/spans/{id}", s.span)
 	mux.HandleFunc("GET /api/live", s.stream)
@@ -220,12 +221,17 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) turn(w http.ResponseWriter, r *http.Request) {
 	var details struct {
-		Messages []Event `json:"messages"`
-		Spans    []Span  `json:"spans"`
+		Messages []Event   `json:"messages"`
+		Failures []Failure `json:"failures"`
+		Spans    []Span    `json:"spans"`
 	}
 
 	var err error
 	if details.Messages, err = s.store.TurnMessages(r.Context(), pathID(r), r.PathValue("trace")); err != nil {
+		fail(w, r, err)
+		return
+	}
+	if details.Failures, err = s.store.TurnFailures(r.Context(), pathID(r), r.PathValue("trace")); err != nil {
 		fail(w, r, err)
 		return
 	}
@@ -235,6 +241,26 @@ func (s *Server) turn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respond(w, details)
+}
+
+// failures lists what went wrong since a time, for every project or one, and for every tool or one.
+func (s *Server) failures(w http.ResponseWriter, r *http.Request) {
+	params := r.URL.Query()
+
+	since, err := time.Parse(time.RFC3339, params.Get("since"))
+	if err != nil {
+		refuse(w, http.StatusBadRequest, "since should be a time, such as 2027-01-01T18:00:00Z")
+		return
+	}
+	project, _ := strconv.ParseInt(params.Get("project"), 10, 64)
+
+	failures, err := s.store.Failures(r.Context(), since, project, params.Get("tool"))
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+
+	respond(w, failures)
 }
 
 func (s *Server) event(w http.ResponseWriter, r *http.Request) {

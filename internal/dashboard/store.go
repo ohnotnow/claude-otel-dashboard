@@ -197,6 +197,34 @@ func (s *Store) EventsAfter(ctx context.Context, id int64, limit int) ([]Event, 
 		selectEvents+`WHERE e.id > ? ORDER BY e.id DESC LIMIT ?`, id, limit)
 }
 
+// Clear deletes a project and everything recorded for it. A project of 0 means all of them.
+func (s *Store) Clear(ctx context.Context, project int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for _, statement := range []string{
+		`DELETE FROM spans WHERE session_id IN (SELECT id FROM sessions WHERE ?1 IN (0, project_id))`,
+		`DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE ?1 IN (0, project_id))`,
+		`DELETE FROM sessions WHERE ?1 IN (0, project_id)`,
+		`DELETE FROM projects WHERE ?1 IN (0, id)`,
+	} {
+		if _, err := tx.ExecContext(ctx, statement, project); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	// SQLite leaves deleted rows readable in the file until it's rewritten, and they can hold secrets...
+	_, err = s.db.ExecContext(ctx, `VACUUM; PRAGMA wal_checkpoint(TRUNCATE)`)
+
+	return err
+}
+
 // Turns lists a session's prompts, newest first, and adds up each one. Claude Code also makes
 // model calls of its own, such as for summaries, which come back separately.
 func (s *Store) Turns(ctx context.Context, session int64) (turns []Turn, background Turn, err error) {

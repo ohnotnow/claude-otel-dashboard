@@ -16,14 +16,7 @@ export default function Session(page: SessionPage & { reload: () => void }) {
     const spend = turns.reduce((sum, turn) => sum + turn.cost_micros, background.cost_micros);
 
     return (
-        <Console
-            title={title}
-            connected={connected}
-            latest={events[0]?.occurred_at}
-            failing={false}
-            projects={projects}
-            current={project}
-        >
+        <Console title={title} connected={connected} events={events} projects={projects} current={project}>
             <title>{title}</title>
 
             <Panel

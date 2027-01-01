@@ -79,6 +79,39 @@ var migrations = []string{
 	// Also name the tools that gave no other summary.
 	`CREATE INDEX idx_events_turn ON events(session_id, name, trace_id);
 	UPDATE spans SET summary = attributes ->> 'tool_name' WHERE name = 'tool' AND summary IS NULL;`,
+	// v5: AUTOINCREMENT, so clearing the data never reuses an event's id. Open pages tell new
+	// events from old by id. SQLite can only add it by copying the table.
+	`CREATE TABLE new_events (
+		id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+		session_id            INTEGER NOT NULL REFERENCES sessions(id),
+		name                  TEXT    NOT NULL,
+		sequence              INTEGER NOT NULL,
+		occurred_at           INTEGER NOT NULL,
+		summary               TEXT,
+		trace_id              TEXT,
+		agent_id              TEXT,
+		model                 TEXT,
+		tool_name             TEXT,
+		failed                INTEGER NOT NULL,
+		duration_ms           INTEGER,
+		cost_micros           INTEGER,
+		input_tokens          INTEGER,
+		output_tokens         INTEGER,
+		cache_read_tokens     INTEGER,
+		cache_creation_tokens INTEGER,
+		attributes            TEXT    NOT NULL,
+		routine               INTEGER NOT NULL DEFAULT 0,
+		UNIQUE (session_id, occurred_at, sequence, name)
+	);
+	INSERT INTO new_events (id, session_id, name, sequence, occurred_at, summary, trace_id, agent_id, model, tool_name, failed, duration_ms,
+			cost_micros, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, attributes, routine)
+		SELECT id, session_id, name, sequence, occurred_at, summary, trace_id, agent_id, model, tool_name, failed, duration_ms,
+			cost_micros, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, attributes, routine
+		FROM events;
+	DROP TABLE events;
+	ALTER TABLE new_events RENAME TO events;
+	CREATE INDEX idx_events_occurred ON events(occurred_at);
+	CREATE INDEX idx_events_turn ON events(session_id, name, trace_id);`,
 }
 
 func migrate(db *sql.DB) error {

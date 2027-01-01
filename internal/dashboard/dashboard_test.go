@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -514,6 +515,49 @@ type sessionPage struct {
 	Session    Session
 	Turns      []Turn
 	Background Turn
+}
+
+func TestClearingAProjectLeavesTheOthers(t *testing.T) {
+	app := newApp(t)
+	for _, name := range []string{"alpha", "beta"} {
+		app.post("/v1/logs", logExport(name, someTime, object{"event.name": "user_prompt", "session.id": name, "prompt": "secret-" + name}))
+		span := spanExport(name, "claude_code.tool", object{"session.id": name})
+		span["resourceSpans"].([]object)[0]["scopeSpans"].([]object)[0]["spans"].([]object)[0]["spanId"] = name
+		app.post("/v1/traces", span)
+	}
+	counts := func(what string, want int) {
+		t.Helper()
+		for _, table := range []string{"projects", "sessions", "events", "spans"} {
+			expect(t, what+": "+table, app.count(table), want)
+		}
+	}
+
+	expect(t, "a project that isn't there", app.send("DELETE", "/api/projects/99", "").Code, 404)
+	expect(t, "a malformed project", app.send("DELETE", "/api/projects/abc", "").Code, 404)
+	expect(t, "another website", app.send("DELETE", "/api/projects", "", "Origin", "https://evil.example").Code, 403)
+	counts("after those", 2)
+
+	expect(t, "clearing beta", app.send("DELETE", "/api/projects/2", "").Code, 204)
+	counts("without beta", 1)
+	expect(t, "what's left", value(app.events()[0].Summary), "secret-alpha")
+
+	expect(t, "clearing everything", app.send("DELETE", "/api/projects", "").Code, 204)
+	counts("with nothing", 0)
+
+	var path string
+	if err := app.store.db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{path, path + "-wal"} {
+		contents, err := os.ReadFile(file)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		expect(t, "secrets left in "+filepath.Base(file), strings.Contains(string(contents), "secret-"), false)
+	}
+
+	app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": "alpha"}))
+	expect(t, "the next event's id", app.events()[0].ID, int64(3))
 }
 
 func TestASessionPageAddsUpEachPrompt(t *testing.T) {

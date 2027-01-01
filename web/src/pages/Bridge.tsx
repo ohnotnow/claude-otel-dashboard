@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Bars } from '../components/bars';
+import { ClearData } from '../components/clear-data';
 import { Console, Panel, projectColour } from '../components/console';
 import { Feed } from '../components/feed';
 import { Inspector, type Subject } from '../components/inspector';
@@ -17,8 +18,6 @@ const PERIODS = [
     { hours: 168, label: '7 days' },
 ];
 
-const ALERT_WINDOW = 2 * 60 * 1000;
-
 export default function Bridge(page: BridgePage & { reload: () => void }) {
     const { project, projects, hours, usage, sessions, reload } = page;
     const [subject, setSubject] = useState<Subject | null>(null);
@@ -32,34 +31,33 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
     const promptTokens = totals.input_tokens + totals.cache_read_tokens + totals.cache_creation_tokens;
     const path = project ? `/projects/${project.id}` : '/';
     const names = new Map(projects.map(({ id, name }) => [id, name]));
-    const failing = events.some(
-        (event) => event.name === 'api_error' && Date.now() - Date.parse(event.occurred_at) < ALERT_WINDOW,
-    );
 
     return (
         <Console
             title={project?.name ?? 'Bridge'}
             connected={connected}
-            latest={events[0]?.occurred_at}
-            failing={failing}
+            events={events}
             projects={projects}
             current={project}
             query={`?hours=${hours}`}
         >
             <title>{project?.name ?? 'Bridge'}</title>
 
-            <nav aria-label="Period" className="flex flex-wrap gap-2">
-                {PERIODS.map((period) => (
-                    <Link
-                        key={period.hours}
-                        href={`${path}?hours=${period.hours}`}
-                        aria-current={period.hours === hours ? 'true' : undefined}
-                        className={`rounded-full px-5 py-2 font-display text-xl font-bold uppercase ${period.hours === hours ? 'bg-cream text-ink' : 'bg-panel hover:bg-edge'}`}
-                    >
-                        {period.label}
-                    </Link>
-                ))}
-            </nav>
+            <div className="flex flex-wrap justify-between gap-2">
+                <nav aria-label="Period" className="flex flex-wrap gap-2">
+                    {PERIODS.map((period) => (
+                        <Link
+                            key={period.hours}
+                            href={`${path}?hours=${period.hours}`}
+                            aria-current={period.hours === hours ? 'true' : undefined}
+                            className={`rounded-full px-5 py-2 font-display text-xl font-bold uppercase ${period.hours === hours ? 'bg-cream text-ink' : 'bg-panel hover:bg-edge'}`}
+                        >
+                            {period.label}
+                        </Link>
+                    ))}
+                </nav>
+                {projects.length > 0 && <ClearData project={project} />}
+            </div>
 
             <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
                 <Tile label="Spend" value={dollars(totals.cost_micros)} colour="bg-amber" />

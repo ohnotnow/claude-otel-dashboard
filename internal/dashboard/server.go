@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,8 @@ func NewServer(store *Store, pages fs.FS) http.Handler {
 
 	mux.HandleFunc("GET /api/projects", s.bridge)
 	mux.HandleFunc("GET /api/projects/{id}", s.bridge)
+	mux.HandleFunc("DELETE /api/projects", s.clear)
+	mux.HandleFunc("DELETE /api/projects/{id}", s.clear)
 	mux.HandleFunc("GET /api/sessions/{id}", s.session)
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{trace}", s.turn)
 	mux.HandleFunc("GET /api/events/{id}", s.event)
@@ -136,6 +139,29 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respond(w, page)
+}
+
+// clear deletes every project, or one of them.
+func (s *Server) clear(w http.ResponseWriter, r *http.Request) {
+	// Once it's been asked for, finish even if the page is closed...
+	ctx := context.WithoutCancel(r.Context())
+
+	var id int64
+	if r.PathValue("id") != "" {
+		project, err := s.store.Project(ctx, pathID(r))
+		if err != nil {
+			fail(w, r, err)
+			return
+		}
+		id = project.ID
+	}
+
+	if err := s.store.Clear(ctx, id); err != nil {
+		fail(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {

@@ -26,7 +26,7 @@ claude-otel-dashboard --port 1864
 CLAUDE_DASHBOARD_PORT=1864 claude-otel-dashboard
 ```
 
-The database is `claude-otel-dashboard/telemetry.db` in your user config folder: `~/Library/Application Support` on a Mac, `~/.config` on Linux. `--db` puts it somewhere else. Nothing is deleted automatically, and you can delete the file to start again.
+The database is `claude-otel-dashboard/telemetry.db` in your user config folder: `~/Library/Application Support` on a Mac, `~/.config` on Linux. `--db` puts it somewhere else. Nothing is deleted automatically: "Clear all data" empties it, and a project's own page has "Clear this project".
 
 ## Pointing Claude Code at it
 
@@ -73,6 +73,10 @@ The protocol must be `http/json`. The dashboard doesn't read protobuf or gRPC.
 ## Sessions
 
 A session is one run of Claude Code. Its page has a line for each prompt, with how long it took, what it cost and whether anything failed. Open one to see what was said and where the time went.
+
+## Red alert
+
+"Red alert" appears at the top when Claude Code's calls to the API have failed in the last two minutes. Otherwise there's nothing there.
 
 ## Routine events
 

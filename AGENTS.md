@@ -20,7 +20,7 @@ A local Go program that receives Claude Code's OpenTelemetry, stores it in SQLit
 
 ## Releasing
 
-Push a tag such as `v0.1.0`. `.github/workflows/release.yml` runs the checks, builds for Mac and Linux, and publishes the release.
+Give the version a section in `CHANGELOG.md`, then push a tag such as `v0.1.0`. `.github/workflows/release.yml` runs the checks, builds for Mac and Linux, and publishes the release with that section as its notes. It stops if there isn't one.
 
 ## Good to know
 

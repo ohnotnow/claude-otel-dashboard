@@ -2,6 +2,8 @@
 
 A live, LCARS-flavoured view of what Claude Code is doing on your machine: prompts, tool calls, API requests, cost, and a timeline of every turn. It takes OpenTelemetry straight from Claude Code, for as many projects at once as you like.
 
+![The dashboard in a browser. Coloured tiles total up spend, prompts, API calls, tool calls, cache hits and failures. Below them are charts of spend and output tokens, a list of sessions with their latest prompts, and the tools used most.](screenshot.png)
+
 It's one program with nothing else to run. Everything is kept in a SQLite file.
 
 **It stores everything it is sent, unmasked, including any secret on a command line.** It has no login, so it only listens on `127.0.0.1`. To see it from another device, use `tailscale serve`.
@@ -11,13 +13,15 @@ It's one program with nothing else to run. Everything is kept in a SQLite file.
 Build it from source with Go 1.26 or later and Node 22.18 or later:
 
 ```shell
+git clone https://github.com/ohnotnow/claude-otel-dashboard.git
+cd claude-otel-dashboard
 make install
 claude-otel-dashboard
 ```
 
 Then open http://127.0.0.1:1701.
 
-`make install` copies the program to `~/.local/bin`. Use `make` on its own to leave it in this folder.
+`make install` copies the program to `~/.local/bin`. Use `make` on its own to leave it in the folder you cloned.
 
 If something else has port 1701, pick another. `--port` wins if you set both:
 

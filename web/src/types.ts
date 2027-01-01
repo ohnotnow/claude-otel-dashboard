@@ -84,6 +84,14 @@ export interface Usage {
     tools: { name: string; calls: number; failures: number; duration_ms: number }[];
 }
 
+export interface UpdateNotice {
+    version: string;
+    released_at: string;
+    notes: string;
+    update: string;
+    restart: string;
+}
+
 export interface BridgePage {
     project: Project | null;
     projects: Project[];

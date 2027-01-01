@@ -24,6 +24,26 @@ func TestHistoryLimits(t *testing.T) {
 	}
 }
 
+func TestUpdateCheckDays(t *testing.T) {
+	for value, want := range map[string]int{"": 7, "0": 0, "30": 30, "-1": -1, "366": -1} {
+		args := []string{}
+		if value != "" {
+			args = []string{"--update-check-days", value}
+		}
+
+		opts, err := parseOptions(args, func(string) string { return "" })
+		if want == -1 {
+			if err == nil {
+				t.Errorf("%q should be refused", value)
+			}
+			continue
+		}
+		if err != nil || opts.checkDays != want {
+			t.Errorf("%q: got %d and error %v, want %d", value, opts.checkDays, err, want)
+		}
+	}
+}
+
 func TestPort(t *testing.T) {
 	for _, test := range []struct {
 		name  string

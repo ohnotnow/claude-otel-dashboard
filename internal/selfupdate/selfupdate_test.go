@@ -42,7 +42,7 @@ type fixture struct {
 	t              *testing.T
 	files          map[string]string
 	stdout, stderr bytes.Buffer
-	tried          int
+	tried, lookups int
 }
 
 func newFixture(t *testing.T, version string) *fixture {
@@ -58,11 +58,14 @@ func newFixture(t *testing.T, version string) *fixture {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/latest" {
+			f.lookups++
 			assets := []map[string]string{}
 			for file := range f.files {
 				assets = append(assets, map[string]string{"name": file, "browser_download_url": server.URL + "/" + file})
 			}
-			json.NewEncoder(w).Encode(map[string]any{"tag_name": "v0.2.0", "body": "What's new", "assets": assets})
+			json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "v0.2.0", "published_at": "2027-01-03T10:00:00Z", "body": "What's new", "assets": assets,
+			})
 			return
 		}
 		w.Write([]byte(f.files[r.URL.Path[1:]]))

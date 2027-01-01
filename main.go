@@ -34,6 +34,7 @@ const (
 	defaultPort     = 1701
 	defaultKeepDays = 7
 	defaultMaxMB    = 500
+	defaultCheck    = 7
 	portEnv         = "CLAUDE_DASHBOARD_PORT"
 )
 
@@ -46,16 +47,19 @@ Usage:
   --db        where to keep the database (default: your user config folder)
   --keep-days how many days of history to keep (default 7)
   --max-mb    how big the database can get before the oldest history goes (default 500)
+  --update-check-days
+              how often to ask GitHub whether there's a newer release (default 7, or 0 for never)
 
   claude-otel-dashboard version                            which version this is, and whether a newer one is out
   claude-otel-dashboard self-update [--check] [--yes]      install the latest release
 `
 
 type options struct {
-	port     int
-	database string
-	keepDays int
-	maxMB    int
+	port      int
+	database  string
+	keepDays  int
+	maxMB     int
+	checkDays int
 }
 
 func main() {
@@ -118,6 +122,7 @@ func parseOptions(args []string, getenv func(string) string) (options, error) {
 	flags.StringVar(&opts.database, "db", "", "")
 	flags.IntVar(&opts.keepDays, "keep-days", defaultKeepDays, "")
 	flags.IntVar(&opts.maxMB, "max-mb", defaultMaxMB, "")
+	flags.IntVar(&opts.checkDays, "update-check-days", defaultCheck, "")
 
 	if err := flags.Parse(args); err != nil {
 		return opts, err
@@ -134,6 +139,9 @@ func parseOptions(args []string, getenv func(string) string) (options, error) {
 	}
 	if opts.maxMB < 1 || opts.maxMB > 1_000_000 {
 		return opts, fmt.Errorf("--max-mb should be from 1 to 1000000, not %d", opts.maxMB)
+	}
+	if opts.checkDays < 0 || opts.checkDays > 365 {
+		return opts, fmt.Errorf("--update-check-days should be from 1 to 365, or 0 for never, not %d", opts.checkDays)
 	}
 
 	return opts, nil
@@ -176,7 +184,15 @@ func run(args []string, out io.Writer) error {
 
 	go store.KeepTrimmed(ctx, dashboard.Limits{Days: opts.keepDays, Bytes: int64(opts.maxMB) << 20})
 
-	return serve(ctx, listener, dashboard.NewServer(store, web.Files()))
+	var notice func(context.Context) (*selfupdate.Notice, error)
+	if opts.checkDays > 0 {
+		updates := updater()
+		notice = func(ctx context.Context) (*selfupdate.Notice, error) { return updates.Notice(ctx, store) }
+
+		go updates.Watch(ctx, store, time.Duration(opts.checkDays)*24*time.Hour)
+	}
+
+	return serve(ctx, listener, dashboard.NewServer(store, web.Files(), notice))
 }
 
 // serve runs until ctx ends. Live streams never finish by themselves, so their

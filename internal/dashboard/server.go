@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ohnotnow/claude-otel-dashboard/internal/selfupdate"
 )
 
 const (
@@ -27,12 +29,14 @@ const (
 type Server struct {
 	store *Store
 	pages fs.FS
-	live  liveFeed
+	// notice says whether there's a newer release. It's nil if nobody wants to know.
+	notice func(context.Context) (*selfupdate.Notice, error)
+	live   liveFeed
 }
 
-// NewServer returns the whole site. pages is the built front end.
-func NewServer(store *Store, pages fs.FS) http.Handler {
-	s := &Server{store: store, pages: pages}
+// NewServer returns the whole site. pages is the built front end, and notice can be nil.
+func NewServer(store *Store, pages fs.FS, notice func(context.Context) (*selfupdate.Notice, error)) http.Handler {
+	s := &Server{store: store, pages: pages, notice: notice}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /v1/logs", s.receiveLogs)
@@ -49,6 +53,7 @@ func NewServer(store *Store, pages fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/events/{id}", s.event)
 	mux.HandleFunc("GET /api/spans/{id}", s.span)
 	mux.HandleFunc("GET /api/live", s.stream)
+	mux.HandleFunc("GET /api/update", s.update)
 
 	// The browser decides which page to show from the address...
 	mux.HandleFunc("GET /{$}", s.page)
@@ -325,6 +330,22 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// update sends null unless there's a newer release. It only reads what the last check found.
+func (s *Server) update(w http.ResponseWriter, r *http.Request) {
+	if s.notice == nil {
+		respond(w, nil)
+		return
+	}
+
+	notice, err := s.notice(r.Context())
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+
+	respond(w, notice)
 }
 
 func sendEvent(w http.ResponseWriter, event Event) error {

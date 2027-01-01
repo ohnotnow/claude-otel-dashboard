@@ -116,6 +116,13 @@ var migrations = []string{
 	`UPDATE sessions SET model = (SELECT model FROM events WHERE session_id = sessions.id AND name = 'api_request'
 		AND attributes ->> 'query_source' LIKE 'repl\_main\_thread%' ESCAPE '\' AND agent_id IS NULL ORDER BY id DESC LIMIT 1);
 	UPDATE events SET routine = 1 WHERE name = 'managed_settings_resolved';`,
+	// v7: the last look for a newer release, so restarting doesn't cause another.
+	`CREATE TABLE update_check (
+		id          INTEGER PRIMARY KEY CHECK (id = 1),
+		checked_at  INTEGER NOT NULL,
+		version     TEXT    NOT NULL,
+		released_at INTEGER NOT NULL
+	);`,
 }
 
 func migrate(db *sql.DB) error {

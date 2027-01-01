@@ -4,6 +4,7 @@ import { time } from '../lib/format';
 import { Link } from '../lib/router';
 import type { Project, TelemetryEvent } from '../types';
 import { useStreamer } from './streamer';
+import { UpdateNotice } from './update-notice';
 
 const RAIL_COLOURS = ['bg-cyan', 'bg-violet', 'bg-peach', 'bg-sky', 'bg-lime'];
 
@@ -63,7 +64,10 @@ export function Console({ title, connected, events, projects, current, query = '
                 <div aria-hidden="true" className="hidden grow rounded-b-3xl rounded-l-md bg-panel lg:block" />
             </nav>
 
-            <main className="flex min-w-0 flex-col gap-3">{children}</main>
+            <main className="flex min-w-0 flex-col gap-3">
+                <UpdateNotice />
+                {children}
+            </main>
         </div>
     );
 }

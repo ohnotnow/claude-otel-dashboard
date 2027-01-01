@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/ohnotnow/claude-otel-dashboard/internal/selfupdate"
 )
 
 type object = map[string]any
@@ -37,7 +40,7 @@ func newApp(t *testing.T) app {
 
 	pages := fstest.MapFS{"index.html": {Data: []byte("<title>Dashboard</title>")}}
 
-	return app{t, store, NewServer(store, pages)}
+	return app{t, store, NewServer(store, pages, nil)}
 }
 
 func (a app) send(method, path, body string, headers ...string) *httptest.ResponseRecorder {
@@ -503,12 +506,12 @@ func TestRoutineEventsAreToldFromOnesWorthSeeing(t *testing.T) {
 
 	// Events from before version 2 should end up the same. Version 1 already had the right
 	// failures, apart from hooks and mentions...
-	if _, err := app.store.db.Exec(`DROP INDEX idx_events_turn; ALTER TABLE events DROP COLUMN routine; DELETE FROM schema_version WHERE version > 1;
+	if _, err := app.store.db.Exec(`ALTER TABLE events DROP COLUMN routine;
 		UPDATE events SET failed = 0, summary = NULL WHERE name GLOB 'hook_*';
 		UPDATE events SET failed = 1 WHERE name = 'at_mention'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(app.store.db); err != nil {
+	if _, err := app.store.db.Exec(migrations[2] + migrations[3]); err != nil {
 		t.Fatal(err)
 	}
 	check("after migrating")
@@ -602,10 +605,7 @@ func TestASessionsModelIsTheOneAnsweringTheUser(t *testing.T) {
 	}
 	check("as stored")
 
-	if _, err := app.store.db.Exec("UPDATE sessions SET model = 'small'; DELETE FROM schema_version WHERE version = 6"); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrate(app.store.db); err != nil {
+	if _, err := app.store.db.Exec("UPDATE sessions SET model = 'small';" + migrations[6]); err != nil {
 		t.Fatal(err)
 	}
 	check("after migrating")
@@ -859,6 +859,28 @@ func TestAnotherWebsiteCannotPostTelemetry(t *testing.T) {
 	expect(t, "another site", app.send("POST", "/v1/logs", "{}", "Origin", "https://evil.example").Code, 403)
 	expect(t, "another site, by fetch metadata", app.send("POST", "/v1/logs", "{}", "Sec-Fetch-Site", "cross-site").Code, 403)
 	expect(t, "Claude Code", app.send("POST", "/v1/logs", "{}").Code, 200)
+}
+
+func TestANewerReleaseIsMentioned(t *testing.T) {
+	app := newApp(t)
+	expect(t, "when not checking", app.send("GET", "/api/update", "").Body.String(), "null\n")
+
+	updater := &selfupdate.Updater{Version: "v0.1.0"}
+	app.handler = NewServer(app.store, nil, func(ctx context.Context) (*selfupdate.Notice, error) {
+		return updater.Notice(ctx, app.store)
+	})
+	expect(t, "before the first check", app.send("GET", "/api/update", "").Body.String(), "null\n")
+
+	for _, version := range []string{"v0.1.0", "v0.2.0"} {
+		check := selfupdate.Check{At: time.Now(), Version: version, ReleasedAt: time.Unix(someTime/1_000_000_000, 0)}
+		if err := app.store.SaveCheck(t.Context(), check); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notice selfupdate.Notice
+	app.get("/api/update", &notice)
+	expect(t, "version", notice.Version, "v0.2.0")
+	expect(t, "released", notice.ReleasedAt.Unix(), int64(someTime/1_000_000_000))
 }
 
 func TestReopeningADatabaseKeepsItsData(t *testing.T) {

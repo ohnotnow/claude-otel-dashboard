@@ -29,7 +29,7 @@ For anything else, change `darwin-arm64` at the end of the address:
 
 The Mac programs aren't signed. Downloading with `curl` normally avoids macOS blocking them, but a browser download may be refused.
 
-`claude-otel-dashboard self-update` installs the latest release later on.
+See [Updating](#updating) for later on.
 
 ### Building from source
 
@@ -41,7 +41,7 @@ cd claude-otel-dashboard
 make install
 ```
 
-That also puts it in `~/.local/bin`. Use `make` on its own to leave it in the folder you cloned. To update, run `git pull` and then `make install`.
+That also puts it in `~/.local/bin`. Use `make` on its own to leave it in the folder you cloned.
 
 ## Running it
 
@@ -85,6 +85,30 @@ systemctl --user enable --now claude-otel-dashboard
 The commands use the files in [`examples`](examples), so run them from a clone of this repository, or download the one you need.
 
 To change the port or other options, edit your copy. The comments at the top of [the launchd file](examples/com.ohnotnow.claude-otel-dashboard.plist) and [the systemd file](examples/claude-otel-dashboard.service) say how to check on it, restart it and stop it.
+
+### Updating
+
+It's worth keeping up to date, as it holds unmasked secrets and a release may fix a security problem. It won't update itself, but the page says when there's a newer release and when that came out, in case you'd rather let it settle first.
+
+```shell
+claude-otel-dashboard self-update
+```
+
+If you built it from source, run `git pull` and then `make install` instead.
+
+A copy that's already running stays on the old version until you restart it. In a terminal, press Ctrl+C and start it again. In the background, on a Mac:
+
+```shell
+launchctl kickstart -k gui/$(id -u)/com.ohnotnow.claude-otel-dashboard
+```
+
+And on Linux:
+
+```shell
+systemctl --user restart claude-otel-dashboard
+```
+
+To know about releases, the program asks GitHub for the latest version once a week. It sends nothing about you or your data, though GitHub sees your IP address. `--update-check-days 30` checks less often, and `--update-check-days 0` never does. The first check is a week after you first run it. Apart from that, the only thing that leaves your machine is your browser fetching the pages' fonts from fonts.bunny.net.
 
 ### How much it keeps
 

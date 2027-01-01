@@ -191,15 +191,18 @@ func (u *Updater) confirm(latest *release) bool {
 	return answer == "y" || answer == "yes"
 }
 
-// howToRestart matches the service files in examples/.
-func howToRestart(goos string) string {
-	command := "systemctl --user restart " + name
+// restartCommand matches the service files in examples/.
+func restartCommand(goos string) string {
 	if goos == "darwin" {
-		command = "launchctl kickstart -k gui/$(id -u)/com.ohnotnow." + name
+		return "launchctl kickstart -k gui/$(id -u)/com.ohnotnow." + name
 	}
 
+	return "systemctl --user restart " + name
+}
+
+func howToRestart(goos string) string {
 	return "A copy that's already running stays on the old version until it's restarted.\n" +
-		"If you set it up to run in the background:\n\n    " + command
+		"If you set it up to run in the background:\n\n    " + restartCommand(goos)
 }
 
 // replace swaps the program for a new one, runs that once, and puts the old one back if it
@@ -255,9 +258,10 @@ func TryProgram(path string) error {
 }
 
 type release struct {
-	TagName string `json:"tag_name"`
-	Body    string `json:"body"`
-	Assets  []struct {
+	TagName     string    `json:"tag_name"`
+	PublishedAt time.Time `json:"published_at"`
+	Body        string    `json:"body"`
+	Assets      []struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
 	} `json:"assets"`

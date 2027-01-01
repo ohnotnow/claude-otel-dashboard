@@ -39,7 +39,7 @@ func TestTrimmingBySizeRemovesTheOldestAndShrinksTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	app := app{t, store, NewServer(store, nil)}
+	app := app{t, store, NewServer(store, nil, nil)}
 
 	now := time.Now()
 	const events = 200

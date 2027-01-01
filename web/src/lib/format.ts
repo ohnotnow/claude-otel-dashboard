@@ -3,6 +3,9 @@ const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-dig
 const shortClock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 const dayAndClock = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
+const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+export const fullDate = (value: string) => longDate.format(new Date(value));
 export const count = (value: number) => compact.format(value);
 export const time = (value: string | Date) => clock.format(new Date(value));
 export const shortTime = (value: string) => shortClock.format(new Date(value));

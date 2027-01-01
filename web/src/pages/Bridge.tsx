@@ -119,9 +119,7 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                 </Panel>
             </div>
 
-            <Panel title="Activity">
-                <Feed events={events} projects={project ? undefined : projects} onInspect={setSubject} />
-            </Panel>
+            <Feed events={events} projects={project ? undefined : projects} onInspect={setSubject} />
 
             {subject && <Inspector subject={subject} onClose={() => setSubject(null)} />}
         </Console>

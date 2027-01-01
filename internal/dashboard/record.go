@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 )
@@ -111,6 +112,9 @@ func (r *recorder) event(record logRecord, attrs attributes) (*Event, error) {
 		CacheReadTokens: attrs.integer("cache_read_tokens"),
 	}
 	event.Failed = attrs.text("success") == "false" || attrs.text("decision") == "reject" || isFailure(event.Name)
+	if strings.HasPrefix(event.Name, "hook_") {
+		describeHook(&event, attrs)
+	}
 
 	var sequence int64
 	if value := attrs.integer("event.sequence"); value != nil {
@@ -123,13 +127,13 @@ func (r *recorder) event(record logRecord, attrs attributes) (*Event, error) {
 
 	err = r.tx.QueryRowContext(r.ctx, `INSERT INTO events (session_id, name, sequence, occurred_at, summary,
 			trace_id, agent_id, model, tool_name, failed, duration_ms, cost_micros, input_tokens,
-			output_tokens, cache_read_tokens, cache_creation_tokens, attributes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			output_tokens, cache_read_tokens, cache_creation_tokens, attributes, routine_hook)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT DO NOTHING RETURNING id`,
 		event.SessionID, event.Name, sequence, event.OccurredAt, event.Summary,
 		event.TraceID, event.AgentID, event.Model, event.ToolName, event.Failed, event.DurationMS, event.CostMicros,
 		event.InputTokens, event.OutputTokens, event.CacheReadTokens, attrs.integer("cache_creation_tokens"),
-		string(details),
+		string(details), event.RoutineHook,
 	).Scan(&event.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -238,6 +242,25 @@ func eventName(record logRecord, attrs attributes) string {
 	name := firstOf(attrs.text("event.name"), record.EventName, body, "unknown")
 
 	return shorten(strings.TrimPrefix(name, "claude_code."), nameLength)
+}
+
+// describeHook says which hook ran and how it went. Most do nothing worth reporting, and they
+// outnumber everything else, so the pages leave those out unless asked.
+func describeHook(event *Event, attrs attributes) {
+	summary := firstOf(attrs.text("hook_name"), attrs.text("hook_event"))
+	event.RoutineHook = true
+
+	if blocked := attrs.integer("num_blocking"); blocked != nil && *blocked > 0 {
+		summary += fmt.Sprintf(", %d blocked", *blocked)
+		event.RoutineHook = false
+	}
+	if failed := attrs.integer("num_non_blocking_error"); failed != nil && *failed > 0 {
+		summary += fmt.Sprintf(", %d failed", *failed)
+		event.RoutineHook = false
+		event.Failed = true
+	}
+
+	event.Summary = optional(summary)
 }
 
 func isFailure(name string) bool {

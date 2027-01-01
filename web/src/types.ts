@@ -28,6 +28,7 @@ export interface TelemetryEvent {
     input_tokens: number | null;
     output_tokens: number | null;
     cache_read_tokens: number | null;
+    routine_hook: boolean;
 }
 
 export interface TelemetrySpan {

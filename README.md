@@ -70,6 +70,10 @@ Each project is named after its git `origin` remote. Folders without one appear 
 
 The protocol must be `http/json`. The dashboard doesn't read protobuf or gRPC.
 
+## Hooks
+
+If you use hooks, they can easily outnumber everything else, so the activity list hides them. "Show hooks" brings them back. One that failed or blocked something is always listed.
+
 ## Streamer mode
 
 The Streamer button covers prompts, commands and output, so you can share your screen. "Reveal" uncovers one field at a time, with anything that looks like a secret still masked. It only changes what the browser shows: the database keeps the original. Project names stay visible.

@@ -62,6 +62,15 @@ var migrations = []string{
 		UNIQUE (trace_id, span_id)
 	);
 	CREATE INDEX idx_spans_session ON spans(session_id, started_at);`,
+	// v2: tell hooks that just ran from hooks that failed or blocked something (see describeHook).
+	`ALTER TABLE events ADD COLUMN routine_hook INTEGER NOT NULL DEFAULT 0;
+	UPDATE events SET
+		routine_hook = COALESCE(attributes ->> 'num_blocking', 0) + COALESCE(attributes ->> 'num_non_blocking_error', 0) = 0,
+		failed       = COALESCE(attributes ->> 'num_non_blocking_error', 0) + 0 > 0,
+		summary      = COALESCE(attributes ->> 'hook_name', attributes ->> 'hook_event')
+			|| IIF(COALESCE(attributes ->> 'num_blocking', 0) + 0 > 0, ', ' || (attributes ->> 'num_blocking') || ' blocked', '')
+			|| IIF(COALESCE(attributes ->> 'num_non_blocking_error', 0) + 0 > 0, ', ' || (attributes ->> 'num_non_blocking_error') || ' failed', '')
+	WHERE name GLOB 'hook_*';`,
 }
 
 func migrate(db *sql.DB) error {

@@ -401,6 +401,77 @@ func TestABadPeriodOrAMissingPageIsRefused(t *testing.T) {
 	}
 }
 
+func TestOnlyAHookThatFailedOrBlockedStandsOut(t *testing.T) {
+	app := newApp(t)
+	for i, counts := range []object{{}, {"num_blocking": 1}, {"num_blocking": "0", "num_non_blocking_error": "2"}} {
+		counts["event.name"] = "hook_execution_complete"
+		counts["session.id"] = "one"
+		counts["event.sequence"] = i
+		counts["hook_name"] = "PreToolUse:Bash"
+		app.post("/v1/logs", logExport("alpha", someTime, counts))
+	}
+	app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": "one"}))
+
+	check := func(when string) {
+		t.Helper()
+		events := app.events()
+		for i, want := range []struct {
+			summary         any
+			routine, failed bool
+		}{
+			{nil, false, false},
+			{"PreToolUse:Bash, 2 failed", false, true},
+			{"PreToolUse:Bash, 1 blocked", false, false},
+			{"PreToolUse:Bash", true, false},
+		} {
+			expect(t, when+": summary", value(events[i].Summary), want.summary)
+			expect(t, when+": routine", events[i].RoutineHook, want.routine)
+			expect(t, when+": failed", events[i].Failed, want.failed)
+		}
+	}
+	check("as stored")
+
+	// Events from before version 2 should end up the same...
+	if _, err := app.store.db.Exec(`ALTER TABLE events DROP COLUMN routine_hook; DELETE FROM schema_version WHERE version = 2;
+		UPDATE events SET failed = 0, summary = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(app.store.db); err != nil {
+		t.Fatal(err)
+	}
+	check("after migrating")
+}
+
+func TestHooksDoNotCrowdOutOtherEvents(t *testing.T) {
+	app := newApp(t)
+	for i := range 12 {
+		name := "hook_execution_start"
+		if i%4 == 0 {
+			name = "user_prompt"
+		}
+		app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": name, "session.id": "one", "event.sequence": i}))
+	}
+	app.post("/v1/logs", logExport("beta", someTime, object{"event.name": "user_prompt", "session.id": "two"}))
+
+	for what, get := range map[string]func() ([]Event, error){
+		"project": func() ([]Event, error) { return app.store.RecentEvents(t.Context(), 1, 2) },
+		"session": func() ([]Event, error) { return app.store.SessionEvents(t.Context(), 1, 2) },
+	} {
+		events, err := get()
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts := 0
+		for _, event := range events {
+			if !event.RoutineHook {
+				prompts++
+			}
+		}
+		expect(t, what+": prompts", prompts, 2)
+		expect(t, what+": events", len(events), 8)
+	}
+}
+
 func TestAnEmptyDatabaseSendsListsRatherThanNulls(t *testing.T) {
 	app := newApp(t)
 

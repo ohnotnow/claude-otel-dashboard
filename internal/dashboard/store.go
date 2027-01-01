@@ -50,6 +50,7 @@ type Event struct {
 	InputTokens     *int64      `json:"input_tokens"`
 	OutputTokens    *int64      `json:"output_tokens"`
 	CacheReadTokens *int64      `json:"cache_read_tokens"`
+	RoutineHook     bool        `json:"routine_hook"`
 }
 
 // Span is a timed part of a turn. Its details are fetched separately, like an event's.
@@ -143,27 +144,35 @@ func (s *Store) RecentSessions(ctx context.Context, project int64, limit int) ([
 
 const selectEvents = `SELECT e.id, s.project_id, e.session_id, e.name, e.occurred_at, e.summary, e.trace_id,
 	e.agent_id, e.model, e.tool_name, e.failed, e.duration_ms, e.cost_micros,
-	e.input_tokens, e.output_tokens, e.cache_read_tokens
+	e.input_tokens, e.output_tokens, e.cache_read_tokens, e.routine_hook
 	FROM events e JOIN sessions s ON s.id = e.session_id `
 
 func (e *Event) columns() []any {
 	return []any{
 		&e.ID, &e.ProjectID, &e.SessionID, &e.Name, &e.OccurredAt, &e.Summary, &e.TraceID,
 		&e.AgentID, &e.Model, &e.ToolName, &e.Failed, &e.DurationMS, &e.CostMicros,
-		&e.InputTokens, &e.OutputTokens, &e.CacheReadTokens,
+		&e.InputTokens, &e.OutputTokens, &e.CacheReadTokens, &e.RoutineHook,
 	}
 }
 
 // RecentEvents lists the newest events first. A project of 0 means all of them.
 func (s *Store) RecentEvents(ctx context.Context, project int64, limit int) ([]Event, error) {
-	return query(ctx, s.db, (*Event).columns,
-		selectEvents+`WHERE ?1 IN (0, s.project_id) ORDER BY e.id DESC LIMIT ?2`, project, limit)
+	return s.newestEvents(ctx, "?1 IN (0, s.project_id)", project, limit)
 }
 
 // SessionEvents lists one session's newest events first.
 func (s *Store) SessionEvents(ctx context.Context, session int64, limit int) ([]Event, error) {
+	return s.newestEvents(ctx, "e.session_id = ?1", session, limit)
+}
+
+// newestEvents goes back far enough to find limit events that aren't routine hooks, and returns
+// the hooks among them too. A page can then show or hide hooks without asking again.
+func (s *Store) newestEvents(ctx context.Context, condition string, id int64, limit int) ([]Event, error) {
 	return query(ctx, s.db, (*Event).columns,
-		selectEvents+`WHERE e.session_id = ? ORDER BY e.id DESC LIMIT ?`, session, limit)
+		selectEvents+`WHERE `+condition+` AND e.id >= COALESCE((
+			SELECT e.id FROM events e JOIN sessions s ON s.id = e.session_id
+			WHERE `+condition+` AND NOT e.routine_hook ORDER BY e.id DESC LIMIT 1 OFFSET ?2 - 1), 0)
+		ORDER BY e.id DESC LIMIT ?2 * 5`, id, limit)
 }
 
 // EventsAfter lists the newest events stored since the one with the given id, newest first.

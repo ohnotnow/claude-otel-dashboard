@@ -28,9 +28,7 @@ export default function Session(page: SessionPage & { reload: () => void }) {
                 ))}
             </Panel>
 
-            <Panel title="Activity">
-                <Feed events={events} onInspect={setSubject} />
-            </Panel>
+            <Feed events={events} onInspect={setSubject} />
 
             {subject && <Inspector subject={subject} onClose={() => setSubject(null)} />}
         </Console>

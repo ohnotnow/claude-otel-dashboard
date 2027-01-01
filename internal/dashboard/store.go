@@ -101,7 +101,8 @@ func Open(path string) (*Store, error) {
 	// In the address, these apply to every connection in the pool. An immediate transaction
 	// queues for the write lock at the start, where busy_timeout applies.
 	settings := url.Values{
-		"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "foreign_keys(1)"},
+		// Secure delete overwrites what it deletes, as captured sessions can hold secrets.
+		"_pragma": {"busy_timeout(5000)", "journal_mode(WAL)", "foreign_keys(1)", "secure_delete(1)"},
 		"_txlock": {"immediate"},
 	}
 	address := "file:" + (&url.URL{Path: path}).EscapedPath() + "?" + settings.Encode()
@@ -115,7 +116,13 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("opening %s: %w", path, err)
 	}
 
-	return &Store{db: db}, nil
+	store := &Store{db: db}
+	if err := store.allowShrinking(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("preparing %s: %w", path, err)
+	}
+
+	return store, nil
 }
 
 // Close closes the database.

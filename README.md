@@ -26,7 +26,17 @@ claude-otel-dashboard --port 1864
 CLAUDE_DASHBOARD_PORT=1864 claude-otel-dashboard
 ```
 
-The database is `claude-otel-dashboard/telemetry.db` in your user config folder: `~/Library/Application Support` on a Mac, `~/.config` on Linux. `--db` puts it somewhere else. Nothing is deleted automatically: "Clear all data" empties it, and a project's own page has "Clear this project".
+The database is `claude-otel-dashboard/telemetry.db` in your user config folder: `~/Library/Application Support` on a Mac, `~/.config` on Linux. `--db` puts it somewhere else.
+
+### How much it keeps
+
+It keeps 7 days of history, up to 500 MB, and deletes the oldest when it reaches either. It checks when it starts and every hour after that. To change the limits:
+
+```shell
+claude-otel-dashboard --keep-days 30 --max-mb 2000
+```
+
+"Clear all data" empties it straight away, and a project's own page has "Clear this project".
 
 ## Pointing Claude Code at it
 

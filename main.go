@@ -24,23 +24,29 @@ import (
 var version = "dev"
 
 const (
-	defaultPort = 1701
-	portEnv     = "CLAUDE_DASHBOARD_PORT"
+	defaultPort     = 1701
+	defaultKeepDays = 7
+	defaultMaxMB    = 500
+	portEnv         = "CLAUDE_DASHBOARD_PORT"
 )
 
 const usage = `claude-otel-dashboard: a live view of what Claude Code is doing
 
 Usage:
-  claude-otel-dashboard [--port <number>] [--db <path>]
+  claude-otel-dashboard [--port <number>] [--db <path>] [--keep-days <days>] [--max-mb <size>]
 
   --port      the port to listen on (default 1701, or CLAUDE_DASHBOARD_PORT if it's set)
   --db        where to keep the database (default: your user config folder)
+  --keep-days how many days of history to keep (default 7)
+  --max-mb    how big the database can get before the oldest history goes (default 500)
   --version   print the version
 `
 
 type options struct {
 	port        int
 	database    string
+	keepDays    int
+	maxMB       int
 	showVersion bool
 }
 
@@ -72,6 +78,8 @@ func parseOptions(args []string, getenv func(string) string) (options, error) {
 	flags.SetOutput(io.Discard)
 	flags.IntVar(&opts.port, "port", opts.port, "")
 	flags.StringVar(&opts.database, "db", "", "")
+	flags.IntVar(&opts.keepDays, "keep-days", defaultKeepDays, "")
+	flags.IntVar(&opts.maxMB, "max-mb", defaultMaxMB, "")
 	flags.BoolVar(&opts.showVersion, "version", false, "")
 
 	if err := flags.Parse(args); err != nil {
@@ -82,6 +90,13 @@ func parseOptions(args []string, getenv func(string) string) (options, error) {
 	}
 	if opts.port < 1 || opts.port > 65535 {
 		return opts, fmt.Errorf("%d isn't a port number: use 1 to 65535", opts.port)
+	}
+	// The upper limits stop a huge number, meant as "forever", from overflowing into deleting everything...
+	if opts.keepDays < 1 || opts.keepDays > 36500 {
+		return opts, fmt.Errorf("--keep-days should be from 1 to 36500, not %d", opts.keepDays)
+	}
+	if opts.maxMB < 1 || opts.maxMB > 1_000_000 {
+		return opts, fmt.Errorf("--max-mb should be from 1 to 1000000, not %d", opts.maxMB)
 	}
 
 	return opts, nil
@@ -120,17 +135,20 @@ func run(args []string, out io.Writer) error {
 	}
 	defer store.Close()
 
-	fmt.Fprintf(out, "Dashboard  http://%s\nDatabase   %s\n", address, opts.database)
+	fmt.Fprintf(out, "Dashboard  http://%s\nDatabase   %s\nKeeping    %d days, up to %d MB\n",
+		address, opts.database, opts.keepDays, opts.maxMB)
 
-	return serve(listener, dashboard.NewServer(store, web.Files()))
-}
-
-// serve runs until Ctrl+C or SIGTERM. Live streams never finish by themselves, so their
-// context is cancelled first and everything else gets a few seconds to complete.
-func serve(listener net.Listener, handler http.Handler) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	go store.KeepTrimmed(ctx, dashboard.Limits{Days: opts.keepDays, Bytes: int64(opts.maxMB) << 20})
+
+	return serve(ctx, listener, dashboard.NewServer(store, web.Files()))
+}
+
+// serve runs until ctx ends. Live streams never finish by themselves, so their
+// context is cancelled first and everything else gets a few seconds to complete.
+func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,

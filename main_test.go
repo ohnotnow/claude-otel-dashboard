@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestHistoryLimits(t *testing.T) {
+	noEnv := func(string) string { return "" }
+
+	opts, err := parseOptions(nil, noEnv)
+	if err != nil || opts.keepDays != 7 || opts.maxMB != 500 {
+		t.Errorf("got %d days, %d MB and error %v by default", opts.keepDays, opts.maxMB, err)
+	}
+	opts, err = parseOptions([]string{"--keep-days", "30", "--max-mb", "100"}, noEnv)
+	if err != nil || opts.keepDays != 30 || opts.maxMB != 100 {
+		t.Errorf("got %d days, %d MB and error %v", opts.keepDays, opts.maxMB, err)
+	}
+
+	for _, args := range [][]string{{"--keep-days", "0"}, {"--keep-days", "99999999"}, {"--max-mb", "0"}, {"--max-mb", "-5"}} {
+		if _, err := parseOptions(args, noEnv); err == nil {
+			t.Errorf("%v should be refused", args)
+		}
+	}
+}
+
 func TestPort(t *testing.T) {
 	for _, test := range []struct {
 		name  string

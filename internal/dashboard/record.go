@@ -111,10 +111,7 @@ func (r *recorder) event(record logRecord, attrs attributes) (*Event, error) {
 		OutputTokens:    attrs.integer("output_tokens"),
 		CacheReadTokens: attrs.integer("cache_read_tokens"),
 	}
-	event.Failed = attrs.text("success") == "false" || attrs.text("decision") == "reject" || isFailure(event.Name)
-	if strings.HasPrefix(event.Name, "hook_") {
-		describeHook(&event, attrs)
-	}
+	judge(&event, attrs)
 
 	var sequence int64
 	if value := attrs.integer("event.sequence"); value != nil {
@@ -127,13 +124,13 @@ func (r *recorder) event(record logRecord, attrs attributes) (*Event, error) {
 
 	err = r.tx.QueryRowContext(r.ctx, `INSERT INTO events (session_id, name, sequence, occurred_at, summary,
 			trace_id, agent_id, model, tool_name, failed, duration_ms, cost_micros, input_tokens,
-			output_tokens, cache_read_tokens, cache_creation_tokens, attributes, routine_hook)
+			output_tokens, cache_read_tokens, cache_creation_tokens, attributes, routine)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT DO NOTHING RETURNING id`,
 		event.SessionID, event.Name, sequence, event.OccurredAt, event.Summary,
 		event.TraceID, event.AgentID, event.Model, event.ToolName, event.Failed, event.DurationMS, event.CostMicros,
 		event.InputTokens, event.OutputTokens, event.CacheReadTokens, attrs.integer("cache_creation_tokens"),
-		string(details), event.RoutineHook,
+		string(details), event.Routine,
 	).Scan(&event.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -243,19 +240,37 @@ func eventName(record logRecord, attrs attributes) string {
 	return shorten(strings.TrimPrefix(name, "claude_code."), nameLength)
 }
 
-// describeHook says which hook ran and how it went. Most do nothing worth reporting, and they
-// outnumber everything else, so the pages leave those out unless asked.
-func describeHook(event *Event, attrs attributes) {
+// judge decides whether an event failed, and whether it's routine. Routine events say nothing
+// went wrong, and far outnumber the rest, so the pages leave them out unless asked.
+func judge(event *Event, attrs attributes) {
+	event.Failed = attrs.text("success") == "false" || attrs.text("decision") == "reject" || isFailure(event.Name)
+
+	switch {
+	case strings.HasPrefix(event.Name, "hook_"):
+		judgeHook(event, attrs)
+	case event.Name == "tool_decision":
+		// The tool's result follows, and says what was run...
+		event.Routine = attrs.text("decision") == "accept"
+	case event.Name == "plugin_loaded":
+		event.Routine = true
+	case event.Name == "at_mention":
+		// Any @ in a prompt is tried as a mention, including ones never meant as a file...
+		event.Failed = false
+	}
+}
+
+// judgeHook also says which hook ran and how it went.
+func judgeHook(event *Event, attrs attributes) {
 	summary := firstOf(attrs.text("hook_name"), attrs.text("hook_event"))
-	event.RoutineHook = true
+	event.Routine = true
 
 	if blocked := attrs.integer("num_blocking"); blocked != nil && *blocked > 0 {
 		summary += fmt.Sprintf(", %d blocked", *blocked)
-		event.RoutineHook = false
+		event.Routine = false
 	}
 	if failed := attrs.integer("num_non_blocking_error"); failed != nil && *failed > 0 {
 		summary += fmt.Sprintf(", %d failed", *failed)
-		event.RoutineHook = false
+		event.Routine = false
 		event.Failed = true
 	}
 

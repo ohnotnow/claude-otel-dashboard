@@ -12,24 +12,24 @@ interface Props {
     onInspect: (subject: Subject) => void;
 }
 
-/** What happened, newest first. Hooks stay out of the way unless they failed or blocked something. */
+/** What happened, newest first. Routine events stay out of the way until asked for. */
 export function Feed({ events, projects, onInspect }: Props) {
-    const [showHooks, setShowHooks] = useState(false);
-    const hooks = events.filter((event) => event.routine_hook).length;
-    const shown = showHooks ? events : events.filter((event) => !event.routine_hook);
+    const [showRoutine, setShowRoutine] = useState(false);
+    const routine = events.filter((event) => event.routine).length;
+    const shown = showRoutine ? events : events.filter((event) => !event.routine);
     const names = new Map(projects?.map(({ id, name }) => [id, name]));
 
     return (
         <Panel
             title="Activity"
             aside={
-                hooks > 0 && (
+                routine > 0 && (
                     <button
                         type="button"
-                        onClick={() => setShowHooks(!showHooks)}
+                        onClick={() => setShowRoutine(!showRoutine)}
                         className="cursor-pointer rounded-full bg-edge px-5 py-2 font-display text-xl font-bold uppercase hover:bg-cream hover:text-ink"
                     >
-                        {showHooks ? 'Hide' : 'Show'} {hooks} {hooks === 1 ? 'hook' : 'hooks'}
+                        {showRoutine ? 'Hide' : 'Show'} {routine} routine {routine === 1 ? 'event' : 'events'}
                     </button>
                 )
             }

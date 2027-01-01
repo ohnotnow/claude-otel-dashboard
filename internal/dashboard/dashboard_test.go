@@ -401,7 +401,7 @@ func TestABadPeriodOrAMissingPageIsRefused(t *testing.T) {
 	}
 }
 
-func TestOnlyAHookThatFailedOrBlockedStandsOut(t *testing.T) {
+func TestRoutineEventsAreToldFromOnesWorthSeeing(t *testing.T) {
 	app := newApp(t)
 	for i, counts := range []object{{}, {"num_blocking": 1}, {"num_blocking": "0", "num_non_blocking_error": "2"}} {
 		counts["event.name"] = "hook_execution_complete"
@@ -410,7 +410,16 @@ func TestOnlyAHookThatFailedOrBlockedStandsOut(t *testing.T) {
 		counts["hook_name"] = "PreToolUse:Bash"
 		app.post("/v1/logs", logExport("alpha", someTime, counts))
 	}
-	app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": "one"}))
+	for _, record := range []object{
+		{"event.name": "tool_decision", "decision": "accept"},
+		{"event.name": "tool_decision", "decision": "reject", "event.sequence": 1},
+		{"event.name": "plugin_loaded"},
+		{"event.name": "at_mention", "success": "false"},
+		{"event.name": "tool_result", "success": "false"},
+	} {
+		record["session.id"] = "one"
+		app.post("/v1/logs", logExport("alpha", someTime, record))
+	}
 
 	check := func(when string) {
 		t.Helper()
@@ -419,21 +428,27 @@ func TestOnlyAHookThatFailedOrBlockedStandsOut(t *testing.T) {
 			summary         any
 			routine, failed bool
 		}{
+			{nil, false, true},
 			{nil, false, false},
+			{nil, true, false},
+			{nil, false, true},
+			{nil, true, false},
 			{"PreToolUse:Bash, 2 failed", false, true},
 			{"PreToolUse:Bash, 1 blocked", false, false},
 			{"PreToolUse:Bash", true, false},
 		} {
 			expect(t, when+": summary", value(events[i].Summary), want.summary)
-			expect(t, when+": routine", events[i].RoutineHook, want.routine)
+			expect(t, when+": routine", events[i].Routine, want.routine)
 			expect(t, when+": failed", events[i].Failed, want.failed)
 		}
 	}
 	check("as stored")
 
-	// Events from before version 2 should end up the same...
-	if _, err := app.store.db.Exec(`ALTER TABLE events DROP COLUMN routine_hook; DELETE FROM schema_version WHERE version = 2;
-		UPDATE events SET failed = 0, summary = NULL`); err != nil {
+	// Events from before version 2 should end up the same. Version 1 already had the right
+	// failures, apart from hooks and mentions...
+	if _, err := app.store.db.Exec(`ALTER TABLE events DROP COLUMN routine; DELETE FROM schema_version WHERE version > 1;
+		UPDATE events SET failed = 0, summary = NULL WHERE name GLOB 'hook_*';
+		UPDATE events SET failed = 1 WHERE name = 'at_mention'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate(app.store.db); err != nil {
@@ -442,7 +457,7 @@ func TestOnlyAHookThatFailedOrBlockedStandsOut(t *testing.T) {
 	check("after migrating")
 }
 
-func TestHooksDoNotCrowdOutOtherEvents(t *testing.T) {
+func TestRoutineEventsDoNotCrowdOutTheRest(t *testing.T) {
 	app := newApp(t)
 	for i := range 12 {
 		name := "hook_execution_start"
@@ -463,7 +478,7 @@ func TestHooksDoNotCrowdOutOtherEvents(t *testing.T) {
 		}
 		prompts := 0
 		for _, event := range events {
-			if !event.RoutineHook {
+			if !event.Routine {
 				prompts++
 			}
 		}

@@ -18,7 +18,6 @@ import (
 const (
 	maxExport     = 64 << 20
 	feedLength    = 150
-	sessionEvents = 300
 	sessionSpans  = 1500
 	catchUpEvents = 500
 )
@@ -165,7 +164,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	if page.Events, err = s.store.SessionEvents(ctx, page.Session.ID, sessionEvents); err != nil {
+	if page.Events, err = s.store.SessionEvents(ctx, page.Session.ID, feedLength); err != nil {
 		fail(w, r, err)
 		return
 	}

@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { TelemetryEvent } from '../types';
 
-// Includes hooks, which the feed usually hides...
-const FEED_LENGTH = 1000;
+// Includes routine events, which the feed usually hides...
+const FEED_LENGTH = 2000;
 
 /** The page's events plus any that arrive while it's open, newest first. */
 export function useLiveEvents(

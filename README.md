@@ -70,9 +70,9 @@ Each project is named after its git `origin` remote. Folders without one appear 
 
 The protocol must be `http/json`. The dashboard doesn't read protobuf or gRPC.
 
-## Hooks
+## Routine events
 
-If you use hooks, they can easily outnumber everything else, so the activity list hides them. "Show hooks" brings them back. One that failed or blocked something is always listed.
+The activity list hides events that only say nothing went wrong: hooks, approved tool calls (the result is still listed) and plugins loading. "Show routine events" brings them back. A hook that failed or blocked something, or a tool call that was rejected, is always listed.
 
 ## Streamer mode
 

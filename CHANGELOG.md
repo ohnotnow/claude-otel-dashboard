@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.1] - 2027-01-01
+### Changed
+- The programs are about 1 MB bigger, as they keep the function names that let a vulnerability scanner tell what's really used.
+
 ### Security
 - Updated the tools that build and test the pages, as `vite-plus` and `ws` had published vulnerabilities. Neither is part of the program.
 - Security problems can be reported privately from the repository's Security tab.
@@ -38,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `version`, which says when a newer release is out, and `self-update`, which installs it.
 - Programs for Mac and Linux, on Intel and ARM.
 
-[Unreleased]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ohnotnow/claude-otel-dashboard/releases/tag/v0.1.0

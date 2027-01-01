@@ -9,6 +9,19 @@ export interface ClaudeSession {
     session_uuid: string;
     model: string | null;
     last_seen_at: string;
+    last_prompt: string | null;
+}
+
+export interface Turn {
+    trace_id: string;
+    prompt: string | null;
+    started_at: string;
+    last_seen_at: string;
+    finished: boolean;
+    requests: number;
+    tool_calls: number;
+    failures: number;
+    cost_micros: number;
 }
 
 export interface TelemetryEvent {
@@ -79,6 +92,9 @@ export interface SessionPage {
     session: ClaudeSession;
     project: Project;
     projects: Project[];
-    spans: TelemetrySpan[];
+    turns: Turn[];
+    /** Model calls Claude Code made for itself, outside any prompt. */
+    background: Turn;
+    /** Only the newest. */
     events: TelemetryEvent[];
 }

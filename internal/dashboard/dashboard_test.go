@@ -226,7 +226,7 @@ func TestASpanIsStoredWithItsTimingAndToolOutput(t *testing.T) {
 		"session.id": "one", "tool_name": "Bash", "full_command": "echo hello",
 	}))
 
-	spans, err := app.store.SessionSpans(t.Context(), 1, 10)
+	spans, err := app.store.TurnSpans(t.Context(), 1, traceID)
 	if err != nil || len(spans) != 1 {
 		t.Fatalf("got %v, %v", spans, err)
 	}
@@ -244,6 +244,18 @@ func TestASpanIsStoredWithItsTimingAndToolOutput(t *testing.T) {
 	}
 	app.get(fmt.Sprintf("/api/spans/%d", spans[0].ID), &details)
 	expect(t, "output", details.Events[0].Attributes["output"], "hello from the shell")
+}
+
+func TestAToolThatSaysNothingElseIsNamed(t *testing.T) {
+	app := newApp(t)
+
+	app.post("/v1/traces", spanExport("alpha", "claude_code.tool", object{"session.id": "one", "tool_name": "Poll"}))
+
+	spans, err := app.store.TurnSpans(t.Context(), 1, traceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "summary", value(spans[0].Summary), "Poll")
 }
 
 func TestASessionWithoutALabelIsNamedAfterItsRepository(t *testing.T) {
@@ -446,7 +458,7 @@ func TestRoutineEventsAreToldFromOnesWorthSeeing(t *testing.T) {
 
 	// Events from before version 2 should end up the same. Version 1 already had the right
 	// failures, apart from hooks and mentions...
-	if _, err := app.store.db.Exec(`ALTER TABLE events DROP COLUMN routine; DELETE FROM schema_version WHERE version > 1;
+	if _, err := app.store.db.Exec(`DROP INDEX idx_events_turn; ALTER TABLE events DROP COLUMN routine; DELETE FROM schema_version WHERE version > 1;
 		UPDATE events SET failed = 0, summary = NULL WHERE name GLOB 'hook_*';
 		UPDATE events SET failed = 1 WHERE name = 'at_mention'`); err != nil {
 		t.Fatal(err)
@@ -498,27 +510,84 @@ func TestAnEmptyDatabaseSendsListsRatherThanNulls(t *testing.T) {
 	}
 }
 
-func TestASessionPageLeavesOutOtherSessions(t *testing.T) {
+type sessionPage struct {
+	Session    Session
+	Turns      []Turn
+	Background Turn
+}
+
+func TestASessionPageAddsUpEachPrompt(t *testing.T) {
 	app := newApp(t)
-	for _, id := range []string{"other", "mine"} {
-		app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": id}))
+	record := func(session, trace string, at int64, values object) {
+		values["session.id"] = session
+		export := logExport("alpha", at, values)
+		export["resourceLogs"].([]object)[0]["scopeLogs"].([]object)[0]["logRecords"].([]object)[0]["traceId"] = trace
+		app.post("/v1/logs", export)
 	}
-	app.post("/v1/traces", spanExport("alpha", "claude_code.interaction", object{"session.id": "mine"}))
 
-	var mine, other struct {
-		Session struct {
-			UUID string `json:"session_uuid"`
-		}
-		Events []struct{ ID int64 }
-		Spans  []struct{ ID int64 }
+	record("mine", "first", 1000, object{"event.name": "user_prompt", "prompt": "Engage"})
+	record("mine", "first", 2000, object{"event.name": "api_request", "cost_usd_micros": 30})
+	record("mine", "first", 3000, object{"event.name": "tool_result", "success": "false"})
+	record("mine", "first", 4000, object{"event.name": "assistant_response", "response": "Engaged"})
+	record("mine", "first", 4500, object{
+		"event.name": "assistant_response", "query_source": "generate_session_title", "response": "A title",
+	})
+	record("mine", "", 5000, object{"event.name": "api_request", "cost_usd_micros": 7})
+	record("mine", "second", 6000, object{"event.name": "user_prompt", "prompt": "Make it so"})
+	record("other", "third", 7000, object{"event.name": "user_prompt", "prompt": "Tea"})
+
+	span := spanExport("alpha", "claude_code.interaction", object{"session.id": "mine"})
+	span["resourceSpans"].([]object)[0]["scopeSpans"].([]object)[0]["spans"].([]object)[0]["traceId"] = "first"
+	app.post("/v1/traces", span)
+
+	var page sessionPage
+	app.get("/api/sessions/1", &page)
+
+	expect(t, "last prompt", value(page.Session.LastPrompt), "Make it so")
+	expect(t, "turns", len(page.Turns), 2)
+	expect(t, "newest first", value(page.Turns[0].Prompt), "Make it so")
+	expect(t, "newest finished", page.Turns[0].Finished, false)
+
+	first := page.Turns[1]
+	expect(t, "prompt", value(first.Prompt), "Engage")
+	expect(t, "finished", first.Finished, true)
+	expect(t, "requests", first.Requests, int64(1))
+	expect(t, "tool calls", first.ToolCalls, int64(1))
+	expect(t, "failures", first.Failures, int64(1))
+	expect(t, "cost", first.CostMicros, int64(30))
+	expect(t, "background requests", page.Background.Requests, int64(1))
+	expect(t, "background cost", page.Background.CostMicros, int64(7))
+
+	var turn struct {
+		Messages []Event
+		Spans    []Span
 	}
-	app.get("/api/sessions/2", &mine)
-	app.get("/api/sessions/1", &other)
+	app.get("/api/sessions/1/turns/first", &turn)
+	expect(t, "messages", len(turn.Messages), 2)
+	expect(t, "reply", value(turn.Messages[1].Summary), "Engaged")
+	expect(t, "spans", len(turn.Spans), 1)
 
-	expect(t, "session", mine.Session.UUID, "mine")
-	expect(t, "events", len(mine.Events), 1)
-	expect(t, "spans", len(mine.Spans), 1)
-	expect(t, "the other session's spans", len(other.Spans), 0)
+	app.get("/api/sessions/2/turns/first", &turn)
+	expect(t, "another session's messages", len(turn.Messages), 0)
+	expect(t, "another session's spans", len(turn.Spans), 0)
+}
+
+func TestAQuietStreamStillSaysSomethingAtOnce(t *testing.T) {
+	app := newApp(t)
+	server := httptest.NewServer(app.handler)
+	defer server.Close()
+
+	response, err := http.Get(server.URL + "/api/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+
+	line, err := bufio.NewReader(response.Body).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "first line", line, ": connected\n")
 }
 
 func TestAnOpenPageCatchesUpAndThenHearsNewEvents(t *testing.T) {

@@ -183,7 +183,7 @@ func (r *recorder) session(attrs attributes, model *string, at nanoseconds) (Ses
 	var current string
 	err := r.tx.QueryRowContext(r.ctx, `SELECT s.id, s.project_id, s.session_uuid, s.model, s.last_seen_at, p.identifier
 		FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.session_uuid = ?`, uuid).
-		Scan(append(session.columns(), &current)...)
+		Scan(&session.ID, &session.ProjectID, &session.UUID, &session.Model, &session.LastSeenAt, &current)
 
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -320,11 +320,12 @@ func spanSummary(span span, attrs attributes) string {
 			attrs.text("subagent_type"), attrs.text("error"), attrs.text("decision"))
 	}
 
-	if tool := attrs.text("tool_name"); tool != "" && text != "" {
+	tool := attrs.text("tool_name")
+	if tool != "" && text != "" {
 		return tool + ": " + text
 	}
 
-	return text
+	return firstOf(text, tool)
 }
 
 func tellingArgument(input attributes) string {

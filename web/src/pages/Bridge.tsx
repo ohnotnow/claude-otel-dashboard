@@ -4,6 +4,7 @@ import { Bars } from '../components/bars';
 import { Console, Panel, projectColour } from '../components/console';
 import { Feed } from '../components/feed';
 import { Inspector, type Subject } from '../components/inspector';
+import { Captured } from '../components/streamer';
 import { useLiveEvents } from '../hooks/use-live-events';
 import { count, dollars, duration, time } from '../lib/format';
 import { Link } from '../lib/router';
@@ -39,6 +40,7 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
         <Console
             title={project?.name ?? 'Bridge'}
             connected={connected}
+            latest={events[0]?.occurred_at}
             failing={failing}
             projects={projects}
             current={project}
@@ -104,9 +106,13 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                                         aria-hidden="true"
                                         className={`h-7 w-3 shrink-0 rounded-sm ${projectColour(session.project_id)}`}
                                     />
-                                    <span className="font-semibold">{names.get(session.project_id)}</span>
-                                    <span className="min-w-0 grow truncate font-mono text-base text-cream/80">
-                                        {session.session_uuid.slice(0, 8)} {session.model}
+                                    <span className="shrink-0 font-semibold">{names.get(session.project_id)}</span>
+                                    <span className="min-w-0 grow truncate text-cream/80">
+                                        {session.last_prompt ? (
+                                            <Captured text={session.last_prompt} />
+                                        ) : (
+                                            'No prompts yet'
+                                        )}
                                     </span>
                                     <span className="font-mono text-base">{time(session.last_seen_at)}</span>
                                 </Link>

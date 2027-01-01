@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { fetchJson } from '../lib/api';
 import { words } from '../lib/format';
 import { isPersonal } from '../lib/redact';
 import { Captured, useStreamer } from './streamer';
@@ -41,11 +42,7 @@ export function Inspector({ subject, onClose }: { subject: Subject; onClose: () 
     useEffect(() => {
         const request = new AbortController();
 
-        fetch(`/api/${subject.kind}/${subject.id}`, {
-            headers: { Accept: 'application/json' },
-            signal: request.signal,
-        })
-            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(response.statusText))))
+        fetchJson<Details>(`/${subject.kind}/${subject.id}`, request.signal)
             .then(setDetails)
             .catch(() => request.signal.aborted || setFailed(true));
 

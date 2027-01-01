@@ -7,11 +7,15 @@ import { useStreamer } from './streamer';
 
 const RAIL_COLOURS = ['bg-cyan', 'bg-violet', 'bg-peach', 'bg-sky', 'bg-lime'];
 
+const IDLE_AFTER = 2 * 60 * 1000;
+
 export const projectColour = (id: number) => RAIL_COLOURS[id % RAIL_COLOURS.length];
 
 interface Props {
     title: ReactNode;
     connected: boolean;
+    /** When the newest event happened. */
+    latest?: string;
     failing: boolean;
     projects: Project[];
     current?: Project | null;
@@ -20,7 +24,7 @@ interface Props {
 }
 
 /** The LCARS frame around every page. */
-export function Console({ title, connected, failing, projects, current, query = '', children }: Props) {
+export function Console({ title, connected, latest, failing, projects, current, query = '', children }: Props) {
     const { streaming, toggle } = useStreamer();
 
     return (
@@ -29,14 +33,7 @@ export function Console({ title, connected, failing, projects, current, query = 
                 <div className="scanlines flex grow flex-wrap items-center justify-between gap-x-6 gap-y-1 rounded-3xl bg-amber px-6 py-4 text-ink lg:rounded-bl-none">
                     <h1 className="font-display text-4xl font-extrabold tracking-wide uppercase">{title}</h1>
                     <p className="flex items-center gap-3 font-mono text-lg font-semibold">
-                        <Clock />
-                        <span className="rounded-full bg-ink px-3 py-1 text-base text-cream">
-                            <span
-                                aria-hidden="true"
-                                className={`mr-2 inline-block size-3 rounded-full ${connected ? 'bg-lime' : 'bg-alert'}`}
-                            />
-                            {connected ? 'Live' : 'Reconnecting'}
-                        </span>
+                        <Status connected={connected} latest={latest} />
                     </p>
                 </div>
                 <p
@@ -100,7 +97,8 @@ export function Panel({ title, aside, children }: { title: string; aside?: React
     );
 }
 
-function Clock() {
+/** The time, and whether anything is happening. Claude can think for a while between events. */
+function Status({ connected, latest }: { connected: boolean; latest?: string }) {
     const [now, setNow] = useState(() => new Date());
 
     useEffect(() => {
@@ -109,5 +107,20 @@ function Clock() {
         return () => clearInterval(timer);
     }, []);
 
-    return <time dateTime={now.toISOString()}>{time(now)}</time>;
+    const active = latest !== undefined && now.getTime() - Date.parse(latest) < IDLE_AFTER;
+    const [label, colour] = !connected
+        ? ['Reconnecting', 'bg-alert']
+        : active
+          ? ['Live', 'bg-lime']
+          : ['Idle', 'bg-sky'];
+
+    return (
+        <>
+            <time dateTime={now.toISOString()}>{time(now)}</time>
+            <span className="rounded-full bg-ink px-3 py-1 text-base text-cream">
+                <span aria-hidden="true" className={`mr-2 inline-block size-3 rounded-full ${colour}`} />
+                {label}
+            </span>
+        </>
+    );
 }

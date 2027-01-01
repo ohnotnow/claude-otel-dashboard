@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -18,7 +19,6 @@ import (
 const (
 	maxExport     = 64 << 20
 	feedLength    = 150
-	sessionSpans  = 1500
 	catchUpEvents = 500
 )
 
@@ -40,6 +40,7 @@ func NewServer(store *Store, pages fs.FS) http.Handler {
 	mux.HandleFunc("GET /api/projects", s.bridge)
 	mux.HandleFunc("GET /api/projects/{id}", s.bridge)
 	mux.HandleFunc("GET /api/sessions/{id}", s.session)
+	mux.HandleFunc("GET /api/sessions/{id}/turns/{trace}", s.turn)
 	mux.HandleFunc("GET /api/events/{id}", s.event)
 	mux.HandleFunc("GET /api/spans/{id}", s.span)
 	mux.HandleFunc("GET /api/live", s.stream)
@@ -140,11 +141,12 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var page struct {
-		Session  Session   `json:"session"`
-		Project  Project   `json:"project"`
-		Projects []Project `json:"projects"`
-		Spans    []Span    `json:"spans"`
-		Events   []Event   `json:"events"`
+		Session    Session   `json:"session"`
+		Project    Project   `json:"project"`
+		Projects   []Project `json:"projects"`
+		Turns      []Turn    `json:"turns"`
+		Background Turn      `json:"background"`
+		Events     []Event   `json:"events"`
 	}
 
 	var err error
@@ -160,16 +162,36 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	if page.Spans, err = s.store.SessionSpans(ctx, page.Session.ID, sessionSpans); err != nil {
+	if page.Turns, page.Background, err = s.store.Turns(ctx, page.Session.ID); err != nil {
 		fail(w, r, err)
 		return
 	}
-	if page.Events, err = s.store.SessionEvents(ctx, page.Session.ID, feedLength); err != nil {
+	// Only the newest, so the page knows where its live feed starts...
+	if page.Events, err = s.store.SessionEvents(ctx, page.Session.ID, 1); err != nil {
 		fail(w, r, err)
 		return
 	}
 
 	respond(w, page)
+}
+
+func (s *Server) turn(w http.ResponseWriter, r *http.Request) {
+	var details struct {
+		Messages []Event `json:"messages"`
+		Spans    []Span  `json:"spans"`
+	}
+
+	var err error
+	if details.Messages, err = s.store.TurnMessages(r.Context(), pathID(r), r.PathValue("trace")); err != nil {
+		fail(w, r, err)
+		return
+	}
+	if details.Spans, err = s.store.TurnSpans(r.Context(), pathID(r), r.PathValue("trace")); err != nil {
+		fail(w, r, err)
+		return
+	}
+
+	respond(w, details)
 }
 
 func (s *Server) event(w http.ResponseWriter, r *http.Request) {
@@ -209,6 +231,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
+	// Firefox doesn't count the stream as open until something arrives, so start with a comment...
+	if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
+		return
+	}
 	for _, event := range missed {
 		if sendEvent(w, event) != nil {
 			return

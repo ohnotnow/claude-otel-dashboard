@@ -29,6 +29,20 @@ type Session struct {
 	UUID       string      `json:"session_uuid"`
 	Model      *string     `json:"model"`
 	LastSeenAt nanoseconds `json:"last_seen_at"`
+	LastPrompt *string     `json:"last_prompt"`
+}
+
+// Turn is one prompt and everything Claude Code did about it.
+type Turn struct {
+	TraceID    string      `json:"trace_id"`
+	Prompt     *string     `json:"prompt"`
+	StartedAt  nanoseconds `json:"started_at"`
+	LastSeenAt nanoseconds `json:"last_seen_at"`
+	Finished   bool        `json:"finished"`
+	Requests   int64       `json:"requests"`
+	ToolCalls  int64       `json:"tool_calls"`
+	Failures   int64       `json:"failures"`
+	CostMicros int64       `json:"cost_micros"`
 }
 
 // Event is something that happened in a session, such as a prompt or a tool call. Its
@@ -122,10 +136,12 @@ func (s *Store) Project(ctx context.Context, id int64) (Project, error) {
 	return p, err
 }
 
-const selectSessions = `SELECT id, project_id, session_uuid, model, last_seen_at FROM sessions `
+const selectSessions = `SELECT id, project_id, session_uuid, model, last_seen_at,
+	(SELECT summary FROM events WHERE session_id = sessions.id AND name = 'user_prompt' ORDER BY id DESC LIMIT 1)
+	FROM sessions `
 
 func (s *Session) columns() []any {
-	return []any{&s.ID, &s.ProjectID, &s.UUID, &s.Model, &s.LastSeenAt}
+	return []any{&s.ID, &s.ProjectID, &s.UUID, &s.Model, &s.LastSeenAt, &s.LastPrompt}
 }
 
 // Session finds one session.
@@ -181,14 +197,59 @@ func (s *Store) EventsAfter(ctx context.Context, id int64, limit int) ([]Event, 
 		selectEvents+`WHERE e.id > ? ORDER BY e.id DESC LIMIT ?`, id, limit)
 }
 
-// SessionSpans lists one session's latest spans first.
-func (s *Store) SessionSpans(ctx context.Context, session int64, limit int) ([]Span, error) {
+// Turns lists a session's prompts, newest first, and adds up each one. Claude Code also makes
+// model calls of its own, such as for summaries, which come back separately.
+func (s *Store) Turns(ctx context.Context, session int64) (turns []Turn, background Turn, err error) {
+	type traced struct {
+		trace *string
+		Turn
+	}
+	found, err := query(ctx, s.db, func(t *traced) []any {
+		return []any{
+			&t.trace, &t.Prompt, &t.StartedAt, &t.LastSeenAt, &t.Finished,
+			&t.Requests, &t.ToolCalls, &t.Failures, &t.CostMicros,
+		}
+	}, `SELECT e.trace_id,
+			(SELECT summary FROM events WHERE session_id = ?1 AND name = 'user_prompt' AND trace_id = e.trace_id ORDER BY id LIMIT 1),
+			MIN(e.occurred_at), MAX(e.occurred_at),
+			EXISTS (SELECT 1 FROM spans WHERE trace_id = e.trace_id AND name = 'interaction'),
+			COUNT(*) FILTER (WHERE e.name = 'api_request'),
+			COUNT(*) FILTER (WHERE e.name = 'tool_result'),
+			COUNT(*) FILTER (WHERE e.failed),
+			COALESCE(SUM(e.cost_micros) FILTER (WHERE e.name = 'api_request'), 0)
+		FROM events e WHERE e.session_id = ?1
+		GROUP BY e.trace_id ORDER BY MIN(e.occurred_at) DESC`, session)
+
+	turns = []Turn{}
+	for _, turn := range found {
+		if turn.trace == nil {
+			background = turn.Turn
+			continue
+		}
+		turn.TraceID = *turn.trace
+		turns = append(turns, turn.Turn)
+	}
+
+	return turns, background, err
+}
+
+// TurnMessages lists what was said in one turn, oldest first.
+func (s *Store) TurnMessages(ctx context.Context, session int64, trace string) ([]Event, error) {
+	return query(ctx, s.db, (*Event).columns,
+		selectEvents+`WHERE e.session_id = ? AND e.name IN ('user_prompt', 'assistant_response') AND e.trace_id = ?
+		-- naming the session isn't part of the conversation
+		AND COALESCE(e.attributes ->> 'query_source', '') <> 'generate_session_title'
+		ORDER BY e.occurred_at, e.id`, session, trace)
+}
+
+// TurnSpans lists the timed steps of one turn.
+func (s *Store) TurnSpans(ctx context.Context, session int64, trace string) ([]Span, error) {
 	return query(ctx, s.db, func(p *Span) []any {
 		return []any{
 			&p.ID, &p.TraceID, &p.SpanID, &p.ParentSpanID, &p.Name, &p.Summary, &p.Failed, &p.StartedAt, &p.DurationUS,
 		}
 	}, `SELECT id, trace_id, span_id, parent_span_id, name, summary, failed, started_at, duration_us
-		FROM spans WHERE session_id = ? ORDER BY started_at DESC, id DESC LIMIT ?`, session, limit)
+		FROM spans WHERE session_id = ? AND trace_id = ? ORDER BY started_at, id`, session, trace)
 }
 
 // EventDetails is everything sent about one event.

@@ -12,7 +12,7 @@ export function useLiveEvents(
     refresh: () => void,
 ) {
     const [events, setEvents] = useState(initial);
-    const [connected, setConnected] = useState(false);
+    const [connected, setConnected] = useState(true);
     const latest = useRef({ id: initial[0]?.id ?? 0, belongs, refresh });
 
     useEffect(() => {

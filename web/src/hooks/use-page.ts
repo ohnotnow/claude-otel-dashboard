@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import { fetchJson } from '../lib/api';
 import { usePath } from '../lib/router';
 import type { BridgePage, SessionPage } from '../types';
 
@@ -14,9 +15,8 @@ export function usePage() {
     useEffect(() => {
         const request = new AbortController();
 
-        fetch(`/api${path.replace(/^\/(?=\?|$)/, '/projects')}`, { signal: request.signal })
-            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-            .then((page: Page) => setShown({ path, page }))
+        fetchJson<Page>(path.replace(/^\/(?=\?|$)/, '/projects'), request.signal)
+            .then((page) => setShown({ path, page }))
             .catch((error: Error) => {
                 if (request.signal.aborted) return;
 

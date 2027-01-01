@@ -75,6 +75,10 @@ var migrations = []string{
 	`ALTER TABLE events RENAME COLUMN routine_hook TO routine;
 	UPDATE events SET routine = 1 WHERE name = 'plugin_loaded' OR (name = 'tool_decision' AND attributes ->> 'decision' = 'accept');
 	UPDATE events SET failed = 0 WHERE name = 'at_mention';`,
+	// v4: find a session's prompts, and everything that followed each, without reading every event.
+	// Also name the tools that gave no other summary.
+	`CREATE INDEX idx_events_turn ON events(session_id, name, trace_id);
+	UPDATE spans SET summary = attributes ->> 'tool_name' WHERE name = 'tool' AND summary IS NULL;`,
 }
 
 func migrate(db *sql.DB) error {

@@ -18,10 +18,13 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 
 ## Commands
 
-- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
-- Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
-- Lint Rust: `cargo clippy --all-targets`
-- Format Rust: `cargo fmt`
+This app runs under bothy, with MariaDB. See `README.md` for setup and how the parts fit together.
+
+- Run tests: `bothy test` (filter by name, e.g. `bothy testf session`)
+- Run app commands: `bothy artisan <command>` (e.g. `bothy artisan route:list`, `bothy artisan migrate`)
+- Lint Rust: `bothy cargo clippy --all-targets`
+- Format Rust: `bothy cargo fmt`
+- Test frontend: `npm run test`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)

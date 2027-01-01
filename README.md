@@ -1,38 +1,74 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Claude OTEL Dashboard
 
-## About Laravel
+A live, LCARS-flavoured view of what Claude Code is doing on your machine: prompts, tool calls, API requests, cost, and a timeline of every turn. It takes OpenTelemetry straight from Claude Code, for as many projects at once as you like. Built with Laravel for Rust, Inertia and React.
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+**It stores everything it is sent, unmasked, including any secret on a command line.** It has no login. Keep it on `127.0.0.1`, and use `tailscale serve` to see it from another device.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+## Running it
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+It runs under bothy, which provides MariaDB:
 
-## Learning Laravel
+```shell
+npm install
+bothy assets
+bothy start
+bothy artisan migrate
+```
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+The dashboard is at https://claude-otel-dashboard.bothy.localhost. `bothy info` shows the port the app listens on, normally 8000.
 
-## Contributing
+## Pointing Claude Code at it
 
-We welcome bug reports and feature ideas as [issues](https://github.com/laravel/rust/issues). This repository doesn't accept pull requests from outside contributors. Instead, once the Laravel team approves an issue, an agent makes the change and opens the pull request. To learn what makes a good issue and what happens after you open one, check out the [contribution guide](CONTRIBUTING.md).
+Add these to the `env` block of `~/.claude/settings.json`, then restart Claude Code. They don't work from a project's own settings: Claude Code ignores them there.
 
-## Code of Conduct
+```json
+{
+    "env": {
+        "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+        "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+        "OTEL_LOGS_EXPORTER": "otlp",
+        "OTEL_TRACES_EXPORTER": "otlp",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:8000/api",
+        "OTEL_LOGS_EXPORT_INTERVAL": "1000",
+        "OTEL_TRACES_EXPORT_INTERVAL": "1000",
+        "OTEL_METRICS_INCLUDE_REPOSITORY": "true",
+        "OTEL_LOG_USER_PROMPTS": "1",
+        "OTEL_LOG_ASSISTANT_RESPONSES": "1",
+        "OTEL_LOG_TOOL_DETAILS": "1",
+        "OTEL_LOG_TOOL_CONTENT": "1"
+    }
+}
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+The protocol must be `http/json`. The app doesn't read protobuf or gRPC.
 
-## Security Vulnerabilities
+### Project names
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+A project is named after its git `origin` remote. For folders without one, this shell function uses the folder's name instead. It works for names without spaces or commas:
 
-## License
+```shell
+claude() { OTEL_RESOURCE_ATTRIBUTES="project.name=${PWD##*/}" command claude "$@"; }
+```
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Sessions with neither appear as "Unlabelled".
+
+## Streamer mode
+
+The Streamer button covers prompts, commands and output, so you can share your screen. "Reveal" uncovers one field at a time, with anything that looks like a secret still masked. It only changes what the browser shows: the database keeps the original. Project names stay visible.
+
+## How it fits together
+
+- `POST /api/v1/logs` and `/api/v1/traces` take OTLP JSON. `src/support/otlp.rs` parses it and `src/actions/telemetry.rs` stores it.
+- `GET /events` is a server-sent event stream of new events, which the pages use to update live. It works within one app process only.
+- Metrics aren't collected. The charts come from events, which carry the same cost and token figures.
+- Nothing is deleted automatically.
+
+## Checks
+
+```shell
+bothy test
+bothy cargo clippy --all-targets
+npm run check
+npm run test
+```

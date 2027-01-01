@@ -2,10 +2,11 @@ use laravel::config;
 use laravel::config::cors::{Allowed, Cors};
 use laravel::time::ToSpan;
 
+// No paths: captured sessions hold secrets, so no other website may read from or post to this app...
 #[config::section]
 fn cors() -> Cors {
     Cors {
-        paths: vec!["api/*".to_owned()],
+        paths: Vec::new(),
         methods: Allowed::Any,
         origins: Allowed::Any,
         origin_patterns: Vec::new(),

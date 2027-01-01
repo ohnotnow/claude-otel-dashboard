@@ -1,0 +1,65 @@
+export interface Project {
+    id: number;
+    name: string;
+}
+
+export interface ClaudeSession {
+    id: number;
+    project_id: number;
+    session_uuid: string;
+    model: string | null;
+    last_seen_at: string;
+    created_at: string;
+}
+
+export interface TelemetryEvent {
+    id: number;
+    project_id: number;
+    claude_session_id: number;
+    name: string;
+    occurred_at: string;
+    summary: string | null;
+    trace_id: string | null;
+    agent_id: string | null;
+    model: string | null;
+    tool_name: string | null;
+    failed: boolean;
+    duration_ms: number | null;
+    cost_micros: number | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cache_read_tokens: number | null;
+}
+
+export interface TelemetrySpan {
+    id: number;
+    trace_id: string;
+    span_id: string;
+    parent_span_id: string | null;
+    name: string;
+    summary: string | null;
+    failed: boolean;
+    started_at: string;
+    duration_us: number;
+}
+
+export interface Bucket {
+    starts_at: string | null;
+    prompts: number;
+    requests: number;
+    tool_calls: number;
+    failures: number;
+    cost_micros: number;
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_tokens: number;
+    cache_creation_tokens: number;
+}
+
+export interface Usage {
+    bucket_seconds: number;
+    totals: Bucket;
+    buckets: Bucket[];
+    tools: { name: string; calls: number; failures: number; duration_ms: number }[];
+    models: { name: string; requests: number; cost_micros: number }[];
+}

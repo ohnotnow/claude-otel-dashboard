@@ -22,6 +22,8 @@ A local Go program that receives Claude Code's OpenTelemetry, stores it in SQLit
 
 Give the version a section in `CHANGELOG.md`, then push a tag such as `v0.1.0`. `.github/workflows/release.yml` runs the checks, builds for Mac and Linux, and publishes the release with that section as its notes. It stops if there isn't one.
 
+`.github/workflows/check-release.yml` scans the latest release for vulnerabilities every Monday. If it fails, a new release usually fixes it. Dependabot only watches GitHub Actions, on purpose.
+
 ## Good to know
 
 - Captured telemetry holds real secrets. The server listens on `127.0.0.1` only, refuses unknown `Host` headers, and refuses posts from other websites.

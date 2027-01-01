@@ -1,5 +1,7 @@
 version: 2
 updates:
+    # Only these, as they run while a release is being built. check-release.yml watches what
+    # goes into the program, and npm packages are only used to build the pages.
     - package-ecosystem: github-actions
       directory: /
       schedule:
@@ -9,27 +11,5 @@ updates:
           default-days: 7
       groups:
           github-actions:
-              patterns:
-                  - '*'
-
-    - package-ecosystem: gomod
-      directory: /
-      schedule:
-          interval: weekly
-      cooldown:
-          default-days: 7
-      groups:
-          go:
-              patterns:
-                  - '*'
-
-    - package-ecosystem: npm
-      directory: /
-      schedule:
-          interval: weekly
-      cooldown:
-          default-days: 7
-      groups:
-          npm:
               patterns:
                   - '*'

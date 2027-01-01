@@ -1,4 +1,5 @@
 /claude-otel-dashboard
+/release
 node_modules
 /web/dist/*
 !/web/dist/.gitkeep

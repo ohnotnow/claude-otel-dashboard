@@ -1,0 +1,37 @@
+name: Check the latest release
+
+# Looks for published vulnerabilities in the programs people are running. It fails, and so sends
+# an email, only if one of them uses the vulnerable code. The answer is usually a new release,
+# which is built with the current Go.
+
+on:
+  schedule:
+    - cron: '23 7 * * 1' # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+          cache: false
+
+      - name: Download it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern 'claude-otel-dashboard-*'
+
+      - name: Look for vulnerabilities
+        run: |
+          failed=0
+          for program in claude-otel-dashboard-*; do
+            echo "== $program"
+            go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary "$program" || failed=1
+          done
+          exit $failed

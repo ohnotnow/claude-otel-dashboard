@@ -59,11 +59,12 @@ jobs:
           go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       - name: Build for each system
-        # self-update expects these names, and checks its download against SHA256SUMS
+        # self-update expects these names, and checks its download against SHA256SUMS.
+        # No -s, as check-release.yml needs the function names to tell what's really used.
         run: |
           for system in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
             GOOS="${system%/*}" GOARCH="${system#*/}" go build -trimpath \
-              -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+              -ldflags "-w -X main.version=$GITHUB_REF_NAME" \
               -o "release/claude-otel-dashboard-${system%/*}-${system#*/}" .
           done
           cd release

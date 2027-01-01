@@ -202,8 +202,7 @@ func (r *recorder) session(attrs attributes, model *string, at nanoseconds) (Ses
 		return session, err
 	}
 
-	// Claude Code puts the repository on events but not spans, so a session whose spans
-	// arrive first only finds out its project later...
+	// A project can gain a git remote between runs, and a resumed session keeps its id...
 	if current == unlabelled && identifier != unlabelled {
 		if session.ProjectID, err = r.project(identifier, name); err != nil {
 			return session, err

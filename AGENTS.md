@@ -20,4 +20,4 @@ A local Go program that receives Claude Code's OpenTelemetry, stores it in SQLit
 
 - Captured telemetry holds real secrets. The server listens on `127.0.0.1` only, refuses unknown `Host` headers, and refuses posts from other websites.
 - Never edit a released migration. Append a new one.
-- Claude Code puts the repository's name on events but not on spans, so a session can move out of "Unlabelled" when its first event arrives.
+- A session moves out of "Unlabelled" if it's resumed after its project gains a git remote.

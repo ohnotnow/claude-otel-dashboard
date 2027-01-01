@@ -261,7 +261,7 @@ func TestASessionWithoutALabelIsNamedAfterItsRepository(t *testing.T) {
 	expect(t, "name", projects[0].Name, "holodeck")
 }
 
-func TestASessionWhoseSpansArriveFirstMovesToItsProject(t *testing.T) {
+func TestASessionResumedAfterItsProjectGainsARemoteMovesToIt(t *testing.T) {
 	app := newApp(t)
 	repository := object{
 		"event.name": "user_prompt", "session.id": "one",

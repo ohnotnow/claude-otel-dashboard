@@ -10,13 +10,14 @@ PREFIX ?= $(HOME)/.local
 BINDIR := $(PREFIX)/bin
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+BUILT   := $(shell date -u +%Y-%m-%d)
 
 .PHONY: build install test
 
 # The pages go inside the program, so they have to be built first.
 build: node_modules
 	npm run build
-	go build -ldflags "-X main.version=$(VERSION)" -o $(NAME) .
+	go build -ldflags "-X main.version=$(VERSION) -X main.built=$(BUILT)" -o $(NAME) .
 
 node_modules: package-lock.json
 	npm ci

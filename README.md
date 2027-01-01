@@ -8,22 +8,50 @@ It's one program with nothing else to run. Everything is kept in a SQLite file.
 
 **It stores everything it is sent, unmasked, including any secret on a command line.** It has no login, so it only listens on `127.0.0.1`. To see it from another device, use `tailscale serve`.
 
-## Running it
+## Installing it
 
-Build it from source with Go 1.26 or later and Node 22.18 or later:
+Releases are for Mac and Linux. This puts the one for an Apple silicon Mac in `~/.local/bin`:
+
+```shell
+mkdir -p ~/.local/bin
+cd ~/.local/bin
+curl -fL -o claude-otel-dashboard https://github.com/ohnotnow/claude-otel-dashboard/releases/latest/download/claude-otel-dashboard-darwin-arm64
+chmod +x claude-otel-dashboard
+```
+
+For anything else, change `darwin-arm64` at the end of the address:
+
+| System | Use |
+| --- | --- |
+| Intel Mac | `darwin-amd64` |
+| Linux on Intel or AMD | `linux-amd64` |
+| Linux on ARM | `linux-arm64` |
+
+The Mac programs aren't signed. Downloading with `curl` normally avoids macOS blocking them, but a browser download may be refused.
+
+`claude-otel-dashboard self-update` installs the latest release later on.
+
+### Building from source
+
+You need Go 1.26 or later and Node 22.18 or later:
 
 ```shell
 git clone https://github.com/ohnotnow/claude-otel-dashboard.git
 cd claude-otel-dashboard
 make install
+```
+
+That also puts it in `~/.local/bin`. Use `make` on its own to leave it in the folder you cloned. To update, run `git pull` and then `make install`.
+
+## Running it
+
+```shell
 claude-otel-dashboard
 ```
 
-Then open http://127.0.0.1:1701.
+Then open http://127.0.0.1:1701. If the command isn't found, add `~/.local/bin` to your `PATH`.
 
-`make install` copies the program to `~/.local/bin`. Use `make` on its own to leave it in the folder you cloned.
-
-That runs it in your terminal until you press Ctrl+C, which is fine for trying it out. To leave it running, see [Keeping it running](#keeping-it-running).
+It runs in your terminal until you press Ctrl+C, which is fine for trying it out. To leave it running, see [Keeping it running](#keeping-it-running).
 
 If something else has port 1701, pick another. `--port` wins if you set both:
 
@@ -36,7 +64,7 @@ The database is `claude-otel-dashboard/telemetry.db` in your user config folder:
 
 ### Keeping it running
 
-There's an example for each system that starts the dashboard when you log in and restarts it if it crashes. Both run it from `~/.local/bin`, where `make install` puts it. Stop any copy in your terminal first, as they'd both want the same port.
+There's an example for each system that starts the dashboard when you log in and restarts it if it crashes. Both run it from `~/.local/bin`. Stop any copy in your terminal first, as they'd both want the same port.
 
 On a Mac, with launchd:
 
@@ -53,6 +81,8 @@ cp examples/claude-otel-dashboard.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now claude-otel-dashboard
 ```
+
+The commands use the files in [`examples`](examples), so run them from a clone of this repository, or download the one you need.
 
 To change the port or other options, edit your copy. The comments at the top of [the launchd file](examples/com.ohnotnow.claude-otel-dashboard.plist) and [the systemd file](examples/claude-otel-dashboard.service) say how to check on it, restart it and stop it.
 

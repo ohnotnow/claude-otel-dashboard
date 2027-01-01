@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  # Everything that runs npm packages happens here, without permission to publish.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # The current Go and not go.mod's minimum, so releases get its security fixes
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          check-latest: true
+
+      - name: Install front-end packages
+        run: npm ci
+
+      - name: Check and build the pages
+        run: |
+          npm run check
+          npm run test
+          npm run build
+
+      - name: Check the program
+        run: |
+          go mod verify
+          go vet ./...
+          go test ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      - name: Build for each system
+        # self-update expects these names, and checks its download against SHA256SUMS
+        run: |
+          for system in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            GOOS="${system%/*}" GOARCH="${system#*/}" go build -trimpath \
+              -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+              -o "release/claude-otel-dashboard-${system%/*}-${system#*/}" .
+          done
+          cd release
+          sha256sum claude-otel-dashboard-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Try one
+        # This fails if the pages didn't make it into the program
+        run: |
+          ./release/claude-otel-dashboard-linux-amd64 --db "$RUNNER_TEMP/trial.db" &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:1701/ | grep '/assets/'
+          kill $!
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          generate_release_notes: true
+          files: release/*

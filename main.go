@@ -16,12 +16,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mattn/go-isatty"
+
 	"github.com/ohnotnow/claude-otel-dashboard/internal/dashboard"
+	"github.com/ohnotnow/claude-otel-dashboard/internal/selfupdate"
 	"github.com/ohnotnow/claude-otel-dashboard/web"
 )
 
-// version is set at build time with -ldflags "-X main.version=v1.2.3".
-var version = "dev"
+// These are set when building, with -ldflags "-X main.version=v1.2.3".
+var (
+	version = "dev"
+	// built is the date, and only set by "make". Self-update leaves those builds alone.
+	built = ""
+)
 
 const (
 	defaultPort     = 1701
@@ -39,19 +46,35 @@ Usage:
   --db        where to keep the database (default: your user config folder)
   --keep-days how many days of history to keep (default 7)
   --max-mb    how big the database can get before the oldest history goes (default 500)
-  --version   print the version
+
+  claude-otel-dashboard version                            which version this is, and whether a newer one is out
+  claude-otel-dashboard self-update [--check] [--yes]      install the latest release
 `
 
 type options struct {
-	port        int
-	database    string
-	keepDays    int
-	maxMB       int
-	showVersion bool
+	port     int
+	database string
+	keepDays int
+	maxMB    int
 }
 
 func main() {
-	err := run(os.Args[1:], os.Stdout)
+	args := os.Args[1:]
+
+	if len(args) > 0 {
+		switch args[0] {
+		case "help":
+			fmt.Print(usage)
+			return
+		case "version", "--version", "-v":
+			updater().PrintVersion()
+			return
+		case "self-update":
+			os.Exit(updater().Run(args[1:]))
+		}
+	}
+
+	err := run(args, os.Stdout)
 
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Print(usage)
@@ -60,6 +83,21 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "claude-otel-dashboard: %v\n", err)
 		os.Exit(1)
+	}
+}
+
+func updater() *selfupdate.Updater {
+	// Without a path, self-update says it can't write there...
+	exe, _ := os.Executable()
+	if target, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = target
+	}
+
+	return &selfupdate.Updater{
+		Version: version, Built: built, Exe: exe, ReleaseURL: selfupdate.LatestRelease,
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
+		Interactive: isatty.IsTerminal(os.Stdin.Fd()) && isatty.IsTerminal(os.Stdout.Fd()),
+		Try:         selfupdate.TryProgram,
 	}
 }
 
@@ -80,7 +118,6 @@ func parseOptions(args []string, getenv func(string) string) (options, error) {
 	flags.StringVar(&opts.database, "db", "", "")
 	flags.IntVar(&opts.keepDays, "keep-days", defaultKeepDays, "")
 	flags.IntVar(&opts.maxMB, "max-mb", defaultMaxMB, "")
-	flags.BoolVar(&opts.showVersion, "version", false, "")
 
 	if err := flags.Parse(args); err != nil {
 		return opts, err
@@ -106,10 +143,6 @@ func run(args []string, out io.Writer) error {
 	opts, err := parseOptions(args, os.Getenv)
 	if err != nil {
 		return err
-	}
-	if opts.showVersion {
-		fmt.Fprintf(out, "claude-otel-dashboard %s\n", version)
-		return nil
 	}
 
 	// Listen before touching the database, so a second copy stops here...

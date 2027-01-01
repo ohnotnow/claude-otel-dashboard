@@ -6,6 +6,7 @@ A local Go program that receives Claude Code's OpenTelemetry, stores it in SQLit
 
 - `main.go`: flags, the port, and starting and stopping the server.
 - `internal/dashboard/`: `otlp.go` (parsing), `record.go` (storing), `store.go` (reading), `usage.go` (chart totals), `live.go` (the live feed), `trim.go` (deleting old data), `server.go` (routes) and `migrate.go` (the schema).
+- `internal/selfupdate/`: the `version` and `self-update` commands. File names have to match `.github/workflows/release.yml`.
 - `web/src/`: the React pages. `web/web.go` builds `web/dist` into the program.
 - `run_claude.sh`: starts Claude Code with its telemetry pointed here.
 - `examples/`: launchd and systemd files for keeping it running.
@@ -16,6 +17,10 @@ A local Go program that receives Claude Code's OpenTelemetry, stores it in SQLit
 - All the checks: `make test`
 - Go tests: `go test ./...`
 - Front-end tests, lint and format: `npm run test`, `npm run check`, `npm run check:fix`
+
+## Releasing
+
+Push a tag such as `v0.1.0`. `.github/workflows/release.yml` runs the checks, builds for Mac and Linux, and publishes the release.
 
 ## Good to know
 

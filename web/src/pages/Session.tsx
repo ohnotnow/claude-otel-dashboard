@@ -24,11 +24,11 @@ export default function Session(page: SessionPage & { reload: () => void }) {
                     <p className="text-lg">No traces for this session. They need tracing switched on in Claude Code.</p>
                 )}
                 {turns.map(([traceId, turn]) => (
-                    <Waterfall key={traceId} spans={turn} onInspect={setSubject} />
+                    <Waterfall key={traceId} spans={turn} project={project} onInspect={setSubject} />
                 ))}
             </Panel>
 
-            <Feed events={events} onInspect={setSubject} />
+            <Feed events={events} projects={projects} project={project} onInspect={setSubject} />
 
             {subject && <Inspector subject={subject} onClose={() => setSubject(null)} />}
         </Console>

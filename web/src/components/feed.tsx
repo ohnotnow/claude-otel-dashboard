@@ -4,20 +4,22 @@ import { count, dollars, duration, time, words } from '../lib/format';
 import type { Project, TelemetryEvent } from '../types';
 import { Panel } from './console';
 import type { Subject } from './inspector';
-import { Captured } from './streamer';
+import { Summary } from './summary';
 
 interface Props {
     events: TelemetryEvent[];
-    projects?: Project[];
+    projects: Project[];
+    /** Set when every event is from one project, so there's no need to name it. */
+    project?: Project | null;
     onInspect: (subject: Subject) => void;
 }
 
 /** What happened, newest first. Routine events stay out of the way until asked for. */
-export function Feed({ events, projects, onInspect }: Props) {
+export function Feed({ events, projects, project, onInspect }: Props) {
     const [showRoutine, setShowRoutine] = useState(false);
     const routine = events.filter((event) => event.routine).length;
     const shown = showRoutine ? events : events.filter((event) => !event.routine);
-    const names = new Map(projects?.map(({ id, name }) => [id, name]));
+    const names = new Map(projects.map(({ id, name }) => [id, name]));
 
     return (
         <Panel
@@ -54,11 +56,15 @@ export function Feed({ events, projects, onInspect }: Props) {
                                 {event.failed && 'Failed: '}
                                 {event.tool_name ?? words(event.name)}
                             </span>
-                            <span className="col-span-2 min-w-0 truncate font-mono text-base md:col-span-1">
-                                {projects && <span className="mr-3 text-cyan">{names.get(event.project_id)}</span>}
-                                {event.agent_id && <span className="mr-3 text-violet">subagent</span>}
-                                {event.name === 'tool_decision' && <span className="mr-3">decision</span>}
-                                {event.summary ? <Captured text={event.summary} /> : event.model}
+                            <span className="col-span-2 flex min-w-0 gap-3 font-mono text-base md:col-span-1">
+                                {!project && <span className="shrink-0 text-cyan">{names.get(event.project_id)}</span>}
+                                {event.agent_id && <span className="shrink-0 text-violet">subagent</span>}
+                                {event.name === 'tool_decision' && <span className="shrink-0">decision</span>}
+                                {event.summary ? (
+                                    <Summary text={event.summary} project={names.get(event.project_id)} />
+                                ) : (
+                                    <span className="min-w-0 truncate">{event.model}</span>
+                                )}
                             </span>
                             <span className="col-span-2 font-mono text-base text-cream/80 md:col-span-1 md:text-right">
                                 {measurements(event)}

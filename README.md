@@ -76,6 +76,8 @@ Add these to the `env` block of `~/.claude/settings.json`, then restart Claude C
 }
 ```
 
+Claude Code carries on as normal if the dashboard isn't running, but it doesn't keep what it would have sent. Anything that happens while the dashboard is stopped won't be recorded.
+
 Each project is named after its git `origin` remote. Folders without one appear together as "Unlabelled".
 
 The protocol must be `http/json`. The dashboard doesn't read protobuf or gRPC.

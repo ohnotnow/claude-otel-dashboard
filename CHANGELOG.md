@@ -6,9 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.0] - 2027-01-01
 ### Added
 - A note on the page when there's a newer release, with its date and how to install it. The program asks GitHub once a week, starting a week after you first run it. `--update-check-days` changes how often, and 0 turns it off.
 - The README explains how to update, including when it's running in the background with launchd or systemd.
+
+### Changed
+- The fonts are built into the program. Opening a page used to fetch them from fonts.bunny.net.
+
+### Security
+- Browsers are told not to let the pages load from, or send to, anywhere but the dashboard.
 
 ## [0.1.0] - 2027-01-01
 ### Added
@@ -26,5 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `version`, which says when a newer release is out, and `self-update`, which installs it.
 - Programs for Mac and Linux, on Intel and ARM.
 
-[Unreleased]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ohnotnow/claude-otel-dashboard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ohnotnow/claude-otel-dashboard/releases/tag/v0.1.0

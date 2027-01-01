@@ -108,7 +108,7 @@ And on Linux:
 systemctl --user restart claude-otel-dashboard
 ```
 
-To know about releases, the program asks GitHub for the latest version once a week. It sends nothing about you or your data, though GitHub sees your IP address. `--update-check-days 30` checks less often, and `--update-check-days 0` never does. The first check is a week after you first run it. Apart from that, the only thing that leaves your machine is your browser fetching the pages' fonts from fonts.bunny.net.
+To know about releases, the program asks GitHub for the latest version once a week. It sends nothing about you or your data, though GitHub sees your IP address. `--update-check-days 30` checks less often, and `--update-check-days 0` never does. The first check is a week after you first run it. Nothing else leaves your machine, and the pages work offline.
 
 ### How much it keeps
 
@@ -203,4 +203,4 @@ For the pages, leave the dashboard running on port 1701 and run `npm run dev`, w
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The fonts built into it, Barlow, Barlow Condensed and JetBrains Mono, are under the [SIL Open Font License](web/public/assets/font-licences.txt).

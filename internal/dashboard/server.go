@@ -367,6 +367,8 @@ func (s *Server) page(w http.ResponseWriter, _ *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Nothing on the page may load from, or send to, anywhere else. Nor can another site frame it.
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(index)
 }

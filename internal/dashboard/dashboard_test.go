@@ -861,6 +861,11 @@ func TestAnotherWebsiteCannotPostTelemetry(t *testing.T) {
 	expect(t, "Claude Code", app.send("POST", "/v1/logs", "{}").Code, 200)
 }
 
+func TestPagesMayOnlyContactTheDashboard(t *testing.T) {
+	policy := newApp(t).send("GET", "/", "").Header().Get("Content-Security-Policy")
+	expect(t, "policy", policy, "default-src 'self'; frame-ancestors 'none'")
+}
+
 func TestANewerReleaseIsMentioned(t *testing.T) {
 	app := newApp(t)
 	expect(t, "when not checking", app.send("GET", "/api/update", "").Body.String(), "null\n")

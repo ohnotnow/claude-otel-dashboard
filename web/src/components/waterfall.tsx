@@ -1,4 +1,5 @@
 import { duration, time, words } from '../lib/format';
+import { nest, startOf } from '../lib/spans';
 import type { Project, TelemetrySpan } from '../types';
 import type { Subject } from './inspector';
 import { Captured } from './streamer';
@@ -27,7 +28,7 @@ interface Props {
     onInspect: (subject: Subject) => void;
 }
 
-/** One turn, from prompt to answer, with every span nested under its parent. */
+/** One turn, from prompt to answer, with each step nested under the one that started it. */
 export function Waterfall({ spans, project, onInspect }: Props) {
     const rows = nest(spans);
     const start = Math.min(...spans.map(startOf));
@@ -89,20 +90,4 @@ function Label({ span, project }: { span: TelemetrySpan; project: Project }) {
             <Summary text={request} project={project.name} />
         </>
     );
-}
-
-const startOf = (span: TelemetrySpan) => Date.parse(span.started_at);
-
-function nest(spans: TelemetrySpan[]): { span: TelemetrySpan; depth: number }[] {
-    const known = new Set(spans.map((span) => span.span_id));
-    const children = Map.groupBy(
-        spans.toSorted((a, b) => startOf(a) - startOf(b) || a.id - b.id),
-        // A parent is exported when it finishes, which can be long after its children...
-        (span) => (span.parent_span_id && known.has(span.parent_span_id) ? span.parent_span_id : 'root'),
-    );
-
-    const descend = (parent: string, depth: number): { span: TelemetrySpan; depth: number }[] =>
-        (children.get(parent) ?? []).flatMap((span) => [{ span, depth }, ...descend(span.span_id, depth + 1)]);
-
-    return descend('root', 0);
 }

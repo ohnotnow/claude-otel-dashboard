@@ -90,7 +90,7 @@ type recorder struct {
 
 // event stores one log record. It returns nil if it was stored before.
 func (r *recorder) event(record logRecord, attrs attributes) (*Event, error) {
-	session, err := r.session(attrs, optional(attrs.text("model")), record.TimeUnixNano)
+	session, err := r.session(attrs, mainModel(attrs), record.TimeUnixNano)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +251,7 @@ func judge(event *Event, attrs attributes) {
 	case event.Name == "tool_decision":
 		// The tool's result follows, and says what was run...
 		event.Routine = attrs.text("decision") == "accept"
-	case event.Name == "plugin_loaded":
+	case event.Name == "plugin_loaded", event.Name == "managed_settings_resolved":
 		event.Routine = true
 	case event.Name == "at_mention":
 		// Any @ in a prompt is tried as a mention, including ones never meant as a file...
@@ -275,6 +275,17 @@ func judgeHook(event *Event, attrs attributes) {
 	}
 
 	event.Summary = optional(summary)
+}
+
+// mainModel is the model answering the user's prompts. Claude Code also uses smaller ones behind
+// the scenes, such as to check the quota or name the session, and subagents can have their own.
+func mainModel(attrs attributes) *string {
+	source := attrs.text("query_source")
+	if attrs.text("agent_id") != "" || (source != "" && !strings.HasPrefix(source, "repl_main_thread")) {
+		return nil
+	}
+
+	return optional(attrs.text("model"))
 }
 
 func isFailure(name string) bool {

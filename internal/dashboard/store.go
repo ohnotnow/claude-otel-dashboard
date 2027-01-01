@@ -128,11 +128,15 @@ func Open(path string) (*Store, error) {
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
 
-// Projects lists every project with a session.
+// Resuming a session first starts a new one, which reports that it has started and then stops.
+// Leaving out sessions with no prompts hides those.
+const hasPrompt = `EXISTS (SELECT 1 FROM events WHERE session_id = sessions.id AND name = 'user_prompt')`
+
+// Projects lists every project with a session worth showing.
 func (s *Store) Projects(ctx context.Context) ([]Project, error) {
 	return query(ctx, s.db, func(p *Project) []any { return []any{&p.ID, &p.Name} },
 		`SELECT id, name FROM projects
-		WHERE id IN (SELECT project_id FROM sessions) ORDER BY name, id`)
+		WHERE id IN (SELECT project_id FROM sessions WHERE `+hasPrompt+`) ORDER BY name, id`)
 }
 
 // Project finds one project.
@@ -162,7 +166,7 @@ func (s *Store) Session(ctx context.Context, id int64) (Session, error) {
 // RecentSessions lists the sessions heard from last. A project of 0 means all of them.
 func (s *Store) RecentSessions(ctx context.Context, project int64, limit int) ([]Session, error) {
 	return query(ctx, s.db, (*Session).columns,
-		selectSessions+`WHERE ?1 IN (0, project_id) ORDER BY last_seen_at DESC, id DESC LIMIT ?2`, project, limit)
+		selectSessions+`WHERE ?1 IN (0, project_id) AND `+hasPrompt+` ORDER BY last_seen_at DESC, id DESC LIMIT ?2`, project, limit)
 }
 
 const selectEvents = `SELECT e.id, s.project_id, e.session_id, e.name, e.occurred_at, e.summary, e.trace_id,
@@ -204,8 +208,20 @@ func (s *Store) EventsAfter(ctx context.Context, id int64, limit int) ([]Event, 
 		selectEvents+`WHERE e.id > ? ORDER BY e.id DESC LIMIT ?`, id, limit)
 }
 
-// Clear deletes a project and everything recorded for it. A project of 0 means all of them.
-func (s *Store) Clear(ctx context.Context, project int64) error {
+// ClearProject deletes a project and everything recorded for it. A project of 0 means all of them.
+func (s *Store) ClearProject(ctx context.Context, id int64) error {
+	return s.clear(ctx, `?1 IN (0, project_id)`, id)
+}
+
+// ClearSession deletes a session and everything recorded for it.
+func (s *Store) ClearSession(ctx context.Context, id int64) error {
+	return s.clear(ctx, `id = ?1`, id)
+}
+
+const deleteEmptyProjects = `DELETE FROM projects WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE project_id = projects.id)`
+
+// clear deletes the sessions that meet a condition, and any project that leaves empty.
+func (s *Store) clear(ctx context.Context, condition string, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -213,14 +229,16 @@ func (s *Store) Clear(ctx context.Context, project int64) error {
 	defer tx.Rollback()
 
 	for _, statement := range []string{
-		`DELETE FROM spans WHERE session_id IN (SELECT id FROM sessions WHERE ?1 IN (0, project_id))`,
-		`DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE ?1 IN (0, project_id))`,
-		`DELETE FROM sessions WHERE ?1 IN (0, project_id)`,
-		`DELETE FROM projects WHERE ?1 IN (0, id)`,
+		`DELETE FROM spans WHERE session_id IN (SELECT id FROM sessions WHERE ` + condition + `)`,
+		`DELETE FROM events WHERE session_id IN (SELECT id FROM sessions WHERE ` + condition + `)`,
+		`DELETE FROM sessions WHERE ` + condition,
 	} {
-		if _, err := tx.ExecContext(ctx, statement, project); err != nil {
+		if _, err := tx.ExecContext(ctx, statement, id); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, deleteEmptyProjects); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err

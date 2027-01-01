@@ -112,6 +112,10 @@ var migrations = []string{
 	ALTER TABLE new_events RENAME TO events;
 	CREATE INDEX idx_events_occurred ON events(occurred_at);
 	CREATE INDEX idx_events_turn ON events(session_id, name, trace_id);`,
+	// v6: a session's model is the one answering the user (see mainModel).
+	`UPDATE sessions SET model = (SELECT model FROM events WHERE session_id = sessions.id AND name = 'api_request'
+		AND attributes ->> 'query_source' LIKE 'repl\_main\_thread%' ESCAPE '\' AND agent_id IS NULL ORDER BY id DESC LIMIT 1);
+	UPDATE events SET routine = 1 WHERE name = 'managed_settings_resolved';`,
 }
 
 func migrate(db *sql.DB) error {

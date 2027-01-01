@@ -115,7 +115,7 @@ func (s *Store) deleteUpTo(ctx context.Context, cutoff int64) (removed int64, er
 	for _, statement := range []string{
 		`DELETE FROM sessions WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = sessions.id)
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE session_id = sessions.id)`,
-		`DELETE FROM projects WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE project_id = projects.id)`,
+		deleteEmptyProjects,
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return 0, err

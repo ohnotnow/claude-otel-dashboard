@@ -283,6 +283,7 @@ func TestASessionResumedAfterItsProjectGainsARemoteMovesToIt(t *testing.T) {
 
 	app.post("/v1/traces", spanExport("", "claude_code.hook", object{"session.id": "one"}))
 	app.post("/v1/traces", spanExport("", "claude_code.hook", object{"session.id": "nameless"}))
+	app.post("/v1/logs", logExport("", someTime, object{"event.name": "user_prompt", "session.id": "nameless"}))
 	app.post("/v1/logs", logExport("", someTime, repository))
 	app.post("/v1/traces", spanExport("", "claude_code.tool", object{"session.id": "one"}))
 
@@ -347,6 +348,7 @@ func TestTheBridgeShowsEveryProjectAndAProjectPageShowsOnlyItsOwn(t *testing.T) 
 	app := newApp(t)
 	now := time.Now().UnixNano()
 	for _, name := range []string{"alpha", "beta"} {
+		app.post("/v1/logs", logExport(name, now, object{"event.name": "user_prompt", "session.id": "session-" + name}))
 		app.post("/v1/logs", logExport(name, now, object{
 			"event.name": "api_request", "session.id": "session-" + name, "cost_usd_micros": 500,
 		}))
@@ -360,7 +362,7 @@ func TestTheBridgeShowsEveryProjectAndAProjectPageShowsOnlyItsOwn(t *testing.T) 
 	app.get("/api/projects/1?hours=24", &one)
 
 	expect(t, "all: projects", len(all.Projects), 2)
-	expect(t, "all: events", len(all.Events), 4)
+	expect(t, "all: events", len(all.Events), 6)
 	expect(t, "all: sessions", len(all.Sessions), 2)
 	expect(t, "all: cost", all.Usage.Totals.CostMicros, int64(1000))
 	expect(t, "all: tools", all.Usage.Tools[0], ToolUsage{"Bash", 2, 2, 40})
@@ -368,7 +370,7 @@ func TestTheBridgeShowsEveryProjectAndAProjectPageShowsOnlyItsOwn(t *testing.T) 
 
 	expect(t, "one: project", one.Project.Name, "alpha")
 	expect(t, "one: projects", len(one.Projects), 2)
-	expect(t, "one: events", len(one.Events), 2)
+	expect(t, "one: events", len(one.Events), 3)
 	expect(t, "one: sessions", len(one.Sessions), 1)
 	expect(t, "one: cost", one.Usage.Totals.CostMicros, int64(500))
 	expect(t, "one: tools", one.Usage.Tools[0], ToolUsage{"Bash", 1, 1, 20})
@@ -515,6 +517,81 @@ type sessionPage struct {
 	Session    Session
 	Turns      []Turn
 	Background Turn
+}
+
+func TestASessionIsHiddenUntilItsFirstPrompt(t *testing.T) {
+	app := newApp(t)
+	app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "plugin_loaded", "session.id": "one"}))
+	app.post("/v1/logs", logExport("beta", someTime, object{"event.name": "user_prompt", "session.id": "two"}))
+
+	check := func(when string, want int) {
+		t.Helper()
+		var page bridgePage
+		app.get("/api/projects", &page)
+		expect(t, when+": projects", len(page.Projects), want)
+		expect(t, when+": sessions", len(page.Sessions), want)
+	}
+	check("before", 1)
+
+	app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": "one"}))
+	check("after", 2)
+}
+
+func TestASessionsModelIsTheOneAnsweringTheUser(t *testing.T) {
+	app := newApp(t)
+	for i, record := range []object{
+		{"model": "main", "query_source": "repl_main_thread:outputStyle:Concise"},
+		{"model": "small", "query_source": "quota_check"},
+		{"model": "small", "query_source": "generate_session_title"},
+		{"model": "helper", "query_source": "repl_main_thread", "agent_id": "a1"},
+	} {
+		record["event.name"] = "api_request"
+		record["session.id"] = "one"
+		app.post("/v1/logs", logExport("alpha", someTime+int64(i)*1000, record))
+	}
+
+	check := func(when string) {
+		t.Helper()
+		session, err := app.store.Session(t.Context(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, when, value(session.Model), "main")
+	}
+	check("as stored")
+
+	if _, err := app.store.db.Exec("UPDATE sessions SET model = 'small'; DELETE FROM schema_version WHERE version = 6"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(app.store.db); err != nil {
+		t.Fatal(err)
+	}
+	check("after migrating")
+}
+
+func TestClearingASessionLeavesTheOthers(t *testing.T) {
+	app := newApp(t)
+	for i, session := range []string{"alpha-one", "alpha-two", "beta-one"} {
+		project, _, _ := strings.Cut(session, "-")
+		app.post("/v1/logs", logExport(project, someTime, object{"event.name": "user_prompt", "session.id": session, "prompt": session}))
+		span := spanExport(project, "claude_code.tool", object{"session.id": session})
+		span["resourceSpans"].([]object)[0]["scopeSpans"].([]object)[0]["spans"].([]object)[0]["spanId"] = fmt.Sprint(i)
+		app.post("/v1/traces", span)
+	}
+
+	expect(t, "a session that isn't there", app.send("DELETE", "/api/sessions/99", "").Code, 404)
+	expect(t, "another website", app.send("DELETE", "/api/sessions/1", "", "Origin", "https://evil.example").Code, 403)
+	expect(t, "events after those", app.count("events"), 3)
+
+	expect(t, "clearing one of alpha's", app.send("DELETE", "/api/sessions/1", "").Code, 204)
+	expect(t, "events", app.count("events"), 2)
+	expect(t, "spans", app.count("spans"), 2)
+	expect(t, "projects", app.count("projects"), 2)
+	expect(t, "the one cleared", app.send("GET", "/api/sessions/1", "").Code, 404)
+	expect(t, "the one kept", app.send("GET", "/api/sessions/2", "").Code, 200)
+
+	expect(t, "clearing beta's only session", app.send("DELETE", "/api/sessions/3", "").Code, 204)
+	expect(t, "projects once beta is empty", app.count("projects"), 1)
 }
 
 func TestClearingAProjectLeavesTheOthers(t *testing.T) {

@@ -56,7 +56,16 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                         </Link>
                     ))}
                 </nav>
-                {projects.length > 0 && <ClearData project={project} />}
+                {projects.length > 0 && (
+                    <ClearData
+                        path={project ? `/projects/${project.id}` : '/projects'}
+                        label={project ? 'Clear this project' : 'Clear all data'}
+                        question={project ? `Clear ${project.name}?` : 'Clear every project?'}
+                    >
+                        This deletes every session, prompt and cost recorded for{' '}
+                        {project ? 'this project' : 'all projects'}, not only the period shown.
+                    </ClearData>
+                )}
             </div>
 
             <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">

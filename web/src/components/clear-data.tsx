@@ -1,9 +1,16 @@
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
-import type { Project } from '../types';
+interface Props {
+    /** What to delete, such as /projects/2. */
+    path: string;
+    label: string;
+    question: string;
+    /** What will go. */
+    children: ReactNode;
+}
 
-/** Deletes everything recorded for a project, or for all of them, after asking. */
-export function ClearData({ project }: { project: Project | null }) {
+/** A button that deletes recorded data, after asking. */
+export function ClearData({ path, label, question, children }: Props) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [state, setState] = useState<'asking' | 'clearing' | 'failed'>('asking');
 
@@ -11,7 +18,7 @@ export function ClearData({ project }: { project: Project | null }) {
         setState('clearing');
 
         try {
-            const response = await fetch(`/api/projects${project ? `/${project.id}` : ''}`, { method: 'DELETE' });
+            const response = await fetch(`/api${path}`, { method: 'DELETE' });
             if (!response.ok) throw new Error(String(response.status));
 
             // A full reload, as everything on the page has just gone...
@@ -29,23 +36,21 @@ export function ClearData({ project }: { project: Project | null }) {
                     setState('asking');
                     dialog.current?.showModal();
                 }}
-                className="cursor-pointer rounded-full bg-panel px-5 py-2 font-display text-xl font-bold text-alert uppercase hover:bg-edge"
+                className="cursor-pointer rounded-full bg-edge px-5 py-2 font-display text-xl font-bold text-alert uppercase hover:bg-cream hover:text-ink"
             >
-                {project ? 'Clear this project' : 'Clear all data'}
+                {label}
             </button>
             <dialog
                 ref={dialog}
                 aria-labelledby="clear-title"
                 aria-describedby="clear-details"
-                className="m-auto max-w-xl rounded-3xl bg-panel p-6 text-cream backdrop:bg-black/70"
+                className="m-auto max-w-xl rounded-3xl bg-panel p-6 font-sans text-cream backdrop:bg-black/70"
             >
                 <h2 id="clear-title" className="font-display text-3xl font-extrabold break-words text-alert uppercase">
-                    {project ? `Clear ${project.name}?` : 'Clear every project?'}
+                    {question}
                 </h2>
                 <p id="clear-details" className="mt-4 text-lg">
-                    This deletes every session, prompt and cost recorded for {project ? 'this project' : 'all projects'}
-                    , from the whole history and not only the period shown. It can&apos;t be undone. Any session still
-                    running will carry on reporting.
+                    {children} It can&apos;t be undone, and anything still running will carry on reporting.
                 </p>
                 {state === 'failed' && (
                     <p role="alert" className="mt-4 text-lg font-semibold text-alert">

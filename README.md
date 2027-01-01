@@ -40,7 +40,7 @@ It keeps 7 days of history, up to 500 MB, and deletes the oldest when it reaches
 claude-otel-dashboard --keep-days 30 --max-mb 2000
 ```
 
-"Clear all data" empties it straight away, and a project's own page has "Clear this project".
+"Clear all data" empties it straight away. Each project and session has its own clear button too.
 
 ## Pointing Claude Code at it
 

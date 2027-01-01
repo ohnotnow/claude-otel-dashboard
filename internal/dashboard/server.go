@@ -40,9 +40,10 @@ func NewServer(store *Store, pages fs.FS) http.Handler {
 
 	mux.HandleFunc("GET /api/projects", s.bridge)
 	mux.HandleFunc("GET /api/projects/{id}", s.bridge)
-	mux.HandleFunc("DELETE /api/projects", s.clear)
-	mux.HandleFunc("DELETE /api/projects/{id}", s.clear)
+	mux.HandleFunc("DELETE /api/projects", s.clearProject)
+	mux.HandleFunc("DELETE /api/projects/{id}", s.clearProject)
 	mux.HandleFunc("GET /api/sessions/{id}", s.session)
+	mux.HandleFunc("DELETE /api/sessions/{id}", s.clearSession)
 	mux.HandleFunc("GET /api/sessions/{id}/turns/{trace}", s.turn)
 	mux.HandleFunc("GET /api/events/{id}", s.event)
 	mux.HandleFunc("GET /api/spans/{id}", s.span)
@@ -141,8 +142,8 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 	respond(w, page)
 }
 
-// clear deletes every project, or one of them.
-func (s *Server) clear(w http.ResponseWriter, r *http.Request) {
+// clearProject deletes every project, or one of them.
+func (s *Server) clearProject(w http.ResponseWriter, r *http.Request) {
 	// Once it's been asked for, finish even if the page is closed...
 	ctx := context.WithoutCancel(r.Context())
 
@@ -156,7 +157,23 @@ func (s *Server) clear(w http.ResponseWriter, r *http.Request) {
 		id = project.ID
 	}
 
-	if err := s.store.Clear(ctx, id); err != nil {
+	if err := s.store.ClearProject(ctx, id); err != nil {
+		fail(w, r, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) clearSession(w http.ResponseWriter, r *http.Request) {
+	ctx := context.WithoutCancel(r.Context())
+
+	session, err := s.store.Session(ctx, pathID(r))
+	if err != nil {
+		fail(w, r, err)
+		return
+	}
+	if err := s.store.ClearSession(ctx, session.ID); err != nil {
 		fail(w, r, err)
 		return
 	}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { ClearData } from '../components/clear-data';
 import { Console, Panel } from '../components/console';
 import { Inspector, type Subject } from '../components/inspector';
 import { plural, Turns } from '../components/turns';
@@ -22,9 +23,17 @@ export default function Session(page: SessionPage & { reload: () => void }) {
             <Panel
                 title="Prompts"
                 aside={
-                    <span className="font-mono text-base">
-                        {session.model} <span className="ml-4 text-amber">{dollars(spend)}</span>
-                    </span>
+                    <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2 font-mono text-base">
+                        <span>{session.model}</span>
+                        <span className="text-amber">{dollars(spend)}</span>
+                        <ClearData
+                            path={`/sessions/${session.id}`}
+                            label="Clear this session"
+                            question="Clear this session?"
+                        >
+                            This deletes every prompt, reply and cost recorded for this session.
+                        </ClearData>
+                    </div>
                 }
             >
                 {turns.length === 0 && (

@@ -30,7 +30,7 @@ export function Turns({ session, project, turns, onInspect }: Props) {
                             type="button"
                             aria-expanded={isOpen}
                             onClick={() => setOpen(isOpen ? null : turn.trace_id)}
-                            className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 rounded-lg px-2 py-3 text-left hover:bg-edge md:grid-cols-[auto_6rem_minmax(0,1fr)_auto]"
+                            className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 rounded-lg px-2 py-3 text-left hover:bg-edge md:grid-cols-[auto_8rem_minmax(0,1fr)_auto]"
                         >
                             <span aria-hidden="true" className={`text-amber ${isOpen ? 'rotate-90' : ''}`}>
                                 ▶

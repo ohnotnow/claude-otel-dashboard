@@ -69,7 +69,7 @@ export function EventRow({ event, name, named, onInspect, children }: RowProps) 
         <button
             type="button"
             onClick={() => onInspect({ kind: 'events', id: event.id, title: words(event.name) })}
-            className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-lg px-2 py-2 text-left hover:bg-edge md:grid-cols-[6rem_11rem_minmax(0,1fr)_auto]"
+            className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-lg px-2 py-2 text-left hover:bg-edge md:grid-cols-[8rem_11rem_minmax(0,1fr)_auto]"
         >
             <time dateTime={event.occurred_at} className="font-mono text-base text-cream/80">
                 {time(event.occurred_at)}

@@ -3,13 +3,21 @@ const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-dig
 const shortClock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 const dayAndClock = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
+const dayAndMonth = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const longDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 export const fullDate = (value: string) => longDate.format(new Date(value));
 export const count = (value: number) => compact.format(value);
-export const time = (value: string | Date) => clock.format(new Date(value));
 export const shortTime = (value: string) => shortClock.format(new Date(value));
 export const dayTime = (value: string) => dayAndClock.format(new Date(value));
+
+/** To the second for today, such as 09:15:03. Other days need their date, such as 29 Dec 09:15. */
+export function time(value: string | Date, now = new Date()): string {
+    const at = new Date(value);
+    if (at.toDateString() === now.toDateString()) return clock.format(at);
+
+    return `${dayAndMonth.format(at)} ${shortClock.format(at)}`;
+}
 
 export function dollars(micros: number): string {
     const amount = micros / 1_000_000;
@@ -18,10 +26,16 @@ export function dollars(micros: number): string {
 }
 
 export function duration(milliseconds: number): string {
-    if (milliseconds < 1000) return `${Math.round(milliseconds)}ms`;
-    if (milliseconds < 60_000) return `${(milliseconds / 1000).toFixed(1)}s`;
+    // Round before choosing the units, or just under two minutes becomes 1m 60s...
+    const whole = Math.round(milliseconds);
+    if (whole < 1000) return `${whole}ms`;
 
-    return `${Math.floor(milliseconds / 60_000)}m ${Math.round((milliseconds % 60_000) / 1000)}s`;
+    const tenths = Math.round(whole / 100);
+    if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
+
+    const seconds = Math.round(whole / 1000);
+
+    return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 export const words = (name: string) => name.replaceAll(/[_.]/g, ' ');

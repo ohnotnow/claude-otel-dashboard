@@ -292,7 +292,7 @@ func TestASessionResumedAfterItsProjectGainsARemoteMovesToIt(t *testing.T) {
 
 	names := map[string]string{}
 	projects, _ := app.store.Projects(t.Context())
-	sessions, _ := app.store.RecentSessions(t.Context(), 0, 10)
+	sessions, _ := app.store.Sessions(t.Context(), 0)
 	for _, session := range sessions {
 		for _, project := range projects {
 			if project.ID == session.ProjectID {
@@ -580,6 +580,22 @@ func TestASessionIsHiddenUntilItsFirstPrompt(t *testing.T) {
 
 	app.post("/v1/logs", logExport("alpha", someTime, object{"event.name": "user_prompt", "session.id": "one"}))
 	check("after", 2)
+}
+
+func TestEverySessionIsListedNewestFirst(t *testing.T) {
+	app := newApp(t)
+	const sessions = 30
+	for i := range sessions {
+		app.post("/v1/logs", logExport("alpha", someTime+int64(i)*1000, object{"event.name": "user_prompt", "session.id": fmt.Sprint(i)}))
+	}
+
+	var page bridgePage
+	app.get("/api/projects", &page)
+	if len(page.Sessions) != sessions {
+		t.Fatalf("got %d sessions, want %d", len(page.Sessions), sessions)
+	}
+	expect(t, "first", page.Sessions[0].ID, int64(sessions))
+	expect(t, "last", page.Sessions[sessions-1].ID, int64(1))
 }
 
 func TestASessionsModelIsTheOneAnsweringTheUser(t *testing.T) {

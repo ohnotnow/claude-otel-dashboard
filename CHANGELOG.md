@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- The Sessions panel can show every session in the history. It used to stop at the newest 12.
+
+### Changed
+- Times from before today include the date.
+
+### Fixed
+- Durations that round up to a whole minute no longer appear as "1m 60s".
 
 ## [0.2.1] - 2027-01-01
 ### Changed

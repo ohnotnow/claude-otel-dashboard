@@ -136,7 +136,7 @@ func (s *Server) bridge(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	if page.Sessions, err = s.store.RecentSessions(ctx, id, 12); err != nil {
+	if page.Sessions, err = s.store.Sessions(ctx, id); err != nil {
 		fail(w, r, err)
 		return
 	}

@@ -19,11 +19,15 @@ const PERIODS = [
     { hours: 168, label: '7 days' },
 ];
 
+/** How many sessions to list until asked for the rest. */
+const FEW_SESSIONS = 12;
+
 export default function Bridge(page: BridgePage & { reload: () => void }) {
     const { project, projects, hours, usage, sessions, reload } = page;
     const [subject, setSubject] = useState<Subject | null>(null);
     // Which failures are open: a tool's, or '' for all of them. The period is fixed on opening, so it can't shift...
     const [failures, setFailures] = useState<{ tool: string; since: string } | null>(null);
+    const [showAll, setShowAll] = useState(false);
     const showFailures = (tool: string) => setFailures({ tool, since: usage.buckets[0].starts_at });
     const { events, connected } = useLiveEvents(
         page.events,
@@ -105,10 +109,24 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                         ]}
                     />
                 </Panel>
-                <Panel title="Sessions">
+                <Panel
+                    title="Sessions"
+                    aside={
+                        sessions.length > FEW_SESSIONS && (
+                            <button
+                                type="button"
+                                onClick={() => setShowAll(!showAll)}
+                                className="cursor-pointer rounded-full bg-edge px-5 py-2 font-display text-xl font-bold uppercase hover:bg-cream hover:text-ink"
+                            >
+                                {showAll ? `Show newest ${FEW_SESSIONS}` : `Show all ${sessions.length}`}
+                                <span className="sr-only"> sessions</span>
+                            </button>
+                        )
+                    }
+                >
                     {sessions.length === 0 && <p>No sessions yet.</p>}
-                    <ul className="space-y-1">
-                        {sessions.map((session) => (
+                    <ul className="relative max-h-[42rem] space-y-1 overflow-y-auto">
+                        {sessions.slice(0, showAll ? undefined : FEW_SESSIONS).map((session) => (
                             <li key={session.id}>
                                 <Link
                                     href={`/sessions/${session.id}`}
@@ -126,7 +144,7 @@ export default function Bridge(page: BridgePage & { reload: () => void }) {
                                             'No prompts yet'
                                         )}
                                     </span>
-                                    <span className="font-mono text-base">{time(session.last_seen_at)}</span>
+                                    <span className="shrink-0 font-mono text-base">{time(session.last_seen_at)}</span>
                                 </Link>
                             </li>
                         ))}

@@ -165,10 +165,10 @@ func (s *Store) Session(ctx context.Context, id int64) (Session, error) {
 	return session, err
 }
 
-// RecentSessions lists the sessions heard from last. A project of 0 means all of them.
-func (s *Store) RecentSessions(ctx context.Context, project int64, limit int) ([]Session, error) {
+// Sessions lists the sessions worth showing, the one heard from last first. A project of 0 means all of them.
+func (s *Store) Sessions(ctx context.Context, project int64) ([]Session, error) {
 	return query(ctx, s.db, (*Session).columns,
-		selectSessions+`WHERE ?1 IN (0, project_id) AND `+hasPrompt+` ORDER BY last_seen_at DESC, id DESC LIMIT ?2`, project, limit)
+		selectSessions+`WHERE ?1 IN (0, project_id) AND `+hasPrompt+` ORDER BY last_seen_at DESC, id DESC`, project)
 }
 
 const eventColumns = `e.id, s.project_id, e.session_id, e.name, e.occurred_at, e.summary, e.trace_id,
